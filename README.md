@@ -71,6 +71,25 @@ If something doesn't work, check that log.
 - The identifier matches the game config asset
   `Assets/Configs/UnitConfigurations/SpaceMarines/unit_spm_primarch_lion.asset`.
 
+## Limitations and known issues
+
+- **Skirmish only.** The patch changes the faction hero list used by the
+  skirmish party setup. Campaign missions and online/multiplayer modes are not
+  covered and are untested.
+- **Hard-coded identifiers.** The mod relies on the entity id
+  `unit_spm_primarch_lion` and the icon path
+  `UnitCardSpriteAtlas$$Square_UnitCard_SPM_DA_Primarch`. A game update that
+  renames either one makes the entry invalid or invisible.
+- **Internal API.** It hooks a private UI method
+  (`PlayerSlotViewModel.RefreshFactionHeroes`). Refactors in a patch can break
+  or silently disable the mod.
+- **No in-battle verification yet.** The Lion appears in the commander list;
+  spawning in an actual battle has not been confirmed for every map.
+- **Unofficial.** Requires BepInEx, so it modifies the game folder. Uninstall
+  by deleting `BepInEx\plugins\LionCommander`.
+
 ## License
 
-MIT — use and modify freely.
+MIT — see [LICENSE](LICENSE). Unofficial fan modification; not affiliated with
+Sega, Games Workshop, or the Dawn of War IV team. All game trademarks belong to
+their respective owners.
