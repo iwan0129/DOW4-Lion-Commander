@@ -1,5 +1,4 @@
 using System;
-using System.Collections.Concurrent;
 using System.Reflection;
 using Assets.Code.Gameplay.Heroes;
 using Assets.Code.GameSetup;
@@ -43,11 +42,11 @@ public class Patch_OnFactionHeroChanged
         var battleSlotId = __instance.AssignedBattleSlotId;
         if (__0 == null || __0.Text != LionCommanderPlugin.LionId)
         {
-            LionSelection.SelectedSlots.TryRemove(battleSlotId, out _);
+            LionSelection.SelectedSlots.Clear(battleSlotId);
             return true;
         }
 
-        LionSelection.SelectedSlots[battleSlotId] = 0;
+        LionSelection.SelectedSlots.SelectLion(battleSlotId);
         var setupSlot = __instance.AssignedSetupSlot;
         if (setupSlot == null)
         {
@@ -78,7 +77,7 @@ public class Patch_OnFactionChanged
 {
     private static void Prefix(PlayerSlotViewModel __instance)
     {
-        LionSelection.SelectedSlots.TryRemove(__instance.AssignedBattleSlotId, out _);
+        LionSelection.SelectedSlots.Clear(__instance.AssignedBattleSlotId);
     }
 }
 
@@ -87,7 +86,7 @@ public class Patch_BattleSlotActorChosenHeroIdentifiers
 {
     private static void Prefix(BattleSlotActor __instance, ref List<string> __0)
     {
-        if (__0 == null && LionSelection.SelectedSlots.ContainsKey(__instance.BattleSlotId))
+        if (__0 == null && LionSelection.SelectedSlots.IsLionSelected(__instance.BattleSlotId))
         {
             __0 = new List<string>();
         }
@@ -95,7 +94,7 @@ public class Patch_BattleSlotActorChosenHeroIdentifiers
 
     private static void Postfix(BattleSlotActor __instance, List<string> __0)
     {
-        if (!LionSelection.SelectedSlots.ContainsKey(__instance.BattleSlotId))
+        if (!LionSelection.SelectedSlots.IsLionSelected(__instance.BattleSlotId))
         {
             return;
         }
@@ -121,11 +120,13 @@ public class Patch_RegisterFactionHeroes
             return;
         }
 
-        foreach (var selectedSlot in LionSelection.SelectedSlots.Keys)
+        foreach (var selectedSlot in LionSelection.SelectedSlots.SelectedSlots)
         {
             if (!__1.TryGetBattleSlotByID(selectedSlot, out var battleSetupSlot)
                 || battleSetupSlot == null
-                || !LionSelection.HasLionIdentifier(battleSetupSlot.ChosenHeroIdentifiers))
+                || !LionSelection.SelectedSlots.ShouldRegisterHero(
+                    selectedSlot,
+                    LionSelection.HasLionIdentifier(battleSetupSlot.ChosenHeroIdentifiers)))
             {
                 continue;
             }
@@ -187,7 +188,7 @@ public class Patch_RefreshFactionHeroes
 
 internal static class LionSelection
 {
-    internal static readonly ConcurrentDictionary<BattleSlotId, byte> SelectedSlots = new();
+    internal static readonly LionSelectionState<BattleSlotId> SelectedSlots = new();
 
     internal static bool HasLionIdentifier(List<string> identifiers)
     {

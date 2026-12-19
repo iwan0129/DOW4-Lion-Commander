@@ -58,6 +58,14 @@ Factions without Space Marine heroes (e.g. Orks) will NOT get the Lion.
 4. Copy `bin\Release\net6.0\LionCommander.dll` into
    `...\DawnOfWar4\BepInEx\plugins\LionCommander\`.
 
+## Tests and CI
+
+Run the isolated slot-selection tests with
+`dotnet test tests\LionCommander.Tests\LionCommander.Tests.csproj -c Release`.
+GitHub Actions runs these tests on pushes to `main` and pull requests. The full
+plugin build still requires the local game's BepInEx interop assemblies, which
+are not included in this repository or available on standard hosted runners.
+
 ## Diagnostics
 
 The plugin logs to `<...>\DawnOfWar4\BepInEx\LogOutput.log`:
