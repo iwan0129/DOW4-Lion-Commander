@@ -1,7 +1,17 @@
+using System;
+using System.Collections.Concurrent;
+using System.Reflection;
+using Assets.Code.Gameplay.Heroes;
+using Assets.Code.GameSetup;
 using BepInEx;
 using BepInEx.Logging;
 using BepInEx.Unity.IL2CPP;
 using HarmonyLib;
+using Il2CppSystem.Collections.Generic;
+using KingArt.BattleLib.Actors;
+using KingArt.BattleLib.Config;
+using KingArt.BattleLib.Factions;
+using Assets.Code.UI.com.kingart.dow.ui.Party;
 using KingArt.Ui.Public.MVVM;
 
 [BepInPlugin("com.lion.eljonson.commander", "LionCommander", "1.0.0")]
@@ -10,14 +20,125 @@ public class LionCommanderPlugin : BasePlugin
     public const string LionId = "unit_spm_primarch_lion";
     public const string LionIcon = "UnitCardSpriteAtlas$$Square_UnitCard_SPM_DA_Primarch";
 
-    public static ManualLogSource Log;
+    public static ManualLogSource Logger;
 
     public override void Load()
     {
-        Log = ((BasePlugin)this).Log;
+        Logger = ((BasePlugin)this).Log;
         var harmony = new Harmony("com.lion.eljonson.commander");
         harmony.CreateClassProcessor(typeof(Patch_RefreshFactionHeroes)).Patch();
-        Log.LogInfo("[lion-cmdr] plugin loaded");
+        harmony.CreateClassProcessor(typeof(Patch_OnFactionHeroChanged)).Patch();
+        harmony.CreateClassProcessor(typeof(Patch_OnFactionChanged)).Patch();
+        harmony.CreateClassProcessor(typeof(Patch_BattleSlotActorChosenHeroIdentifiers)).Patch();
+        harmony.CreateClassProcessor(typeof(Patch_RegisterFactionHeroes)).Patch();
+        Logger.LogInfo("[lion-cmdr] plugin loaded");
+    }
+}
+
+[HarmonyPatch(typeof(PlayerSlotViewModel), "OnFactionHeroChanged")]
+public class Patch_OnFactionHeroChanged
+{
+    private static bool Prefix(PlayerSlotViewModel __instance, DropDownImageEntry __0)
+    {
+        var battleSlotId = __instance.AssignedBattleSlotId;
+        if (__0 == null || __0.Text != LionCommanderPlugin.LionId)
+        {
+            LionSelection.SelectedSlots.TryRemove(battleSlotId, out _);
+            return true;
+        }
+
+        LionSelection.SelectedSlots[battleSlotId] = 0;
+        var setupSlot = __instance.AssignedSetupSlot;
+        if (setupSlot == null)
+        {
+            LionCommanderPlugin.Logger.LogWarning("[lion-cmdr] unable to apply Lion selection: setup slot is missing");
+            return false;
+        }
+
+        setupSlot.ChangeFactionHero(LionCommanderPlugin.LionId);
+        var battleSetupSlot = setupSlot.BattleSetup;
+        if (battleSetupSlot == null)
+        {
+            LionCommanderPlugin.Logger.LogWarning("[lion-cmdr] unable to write Lion selection to battle setup slot");
+            return false;
+        }
+
+        if (battleSetupSlot.ChosenHeroIdentifiers == null)
+        {
+            battleSetupSlot.ChosenHeroIdentifiers = new List<string>();
+        }
+
+        LionSelection.AddLionIdentifier(battleSetupSlot.ChosenHeroIdentifiers);
+        return false;
+    }
+}
+
+[HarmonyPatch(typeof(PlayerSlotViewModel), "OnFactionChanged")]
+public class Patch_OnFactionChanged
+{
+    private static void Prefix(PlayerSlotViewModel __instance)
+    {
+        LionSelection.SelectedSlots.TryRemove(__instance.AssignedBattleSlotId, out _);
+    }
+}
+
+[HarmonyPatch(typeof(BattleSlotActor), "set_ChosenHeroIdentifiers")]
+public class Patch_BattleSlotActorChosenHeroIdentifiers
+{
+    private static void Prefix(BattleSlotActor __instance, ref List<string> __0)
+    {
+        if (__0 == null && LionSelection.SelectedSlots.ContainsKey(__instance.BattleSlotId))
+        {
+            __0 = new List<string>();
+        }
+    }
+
+    private static void Postfix(BattleSlotActor __instance, List<string> __0)
+    {
+        if (!LionSelection.SelectedSlots.ContainsKey(__instance.BattleSlotId))
+        {
+            return;
+        }
+
+        if (!LionSelection.AddLionIdentifier(__0))
+        {
+            LionCommanderPlugin.Logger.LogWarning("[lion-cmdr] unable to write Lion selection to battle slot actor");
+        }
+    }
+}
+
+[HarmonyPatch(typeof(HeroSystem), "RegisterFactionHeroes")]
+public class Patch_RegisterFactionHeroes
+{
+    private static readonly MethodInfo TryRegisterHeroMethod =
+        AccessTools.Method(typeof(HeroSystem), "TryRegisterHero")
+        ?? throw new MissingMethodException(typeof(HeroSystem).FullName, "TryRegisterHero");
+
+    private static void Postfix(HeroSystem __instance, BattleSetup __1)
+    {
+        if (__1 == null)
+        {
+            return;
+        }
+
+        foreach (var selectedSlot in LionSelection.SelectedSlots.Keys)
+        {
+            if (!__1.TryGetBattleSlotByID(selectedSlot, out var battleSetupSlot)
+                || battleSetupSlot == null
+                || !LionSelection.HasLionIdentifier(battleSetupSlot.ChosenHeroIdentifiers))
+            {
+                continue;
+            }
+
+            var registered = TryRegisterHeroMethod.Invoke(
+                __instance,
+                new object[] { selectedSlot, LionCommanderPlugin.LionId, LionCommanderPlugin.LionId });
+            if (registered is bool result && !result)
+            {
+                LionCommanderPlugin.Logger.LogWarning(
+                    $"[lion-cmdr] unable to register Lion hero mapping for battle slot {selectedSlot}");
+            }
+        }
     }
 }
 
@@ -26,32 +147,78 @@ public class Patch_RefreshFactionHeroes
 {
     private static void Postfix(Assets.Code.UI.com.kingart.dow.ui.Party.PlayerSlotViewModel __instance)
     {
-        try
+        var vm = __instance.FactionHeroSetting;
+        if (vm == null || vm.AvailableEntries == null)
         {
-            var vm = __instance.FactionHeroSetting;
-            if (vm == null || vm.AvailableEntries == null) return;
+            return;
+        }
 
-            bool spaceMarines = false;
-            bool hasLion = false;
-            int n = vm.AvailableEntries.Count;
-            for (int i = 0; i < n; i++)
+        bool spaceMarines = false;
+        bool hasLion = false;
+        int n = vm.AvailableEntries.Count;
+        for (int i = 0; i < n; i++)
+        {
+            var text = vm.AvailableEntries[i].Text;
+            if (text == null)
             {
-                var t = vm.AvailableEntries[i].Text;
-                if (t != null)
-                {
-                    if (t.StartsWith("unit_spm_")) spaceMarines = true;
-                    if (t == LionCommanderPlugin.LionId) hasLion = true;
-                }
+                continue;
             }
-            if (!spaceMarines || hasLion) return;
 
-            var entry = new DropDownImageEntry(LionCommanderPlugin.LionId, LionCommanderPlugin.LionIcon);
-            vm.AvailableEntries.Add(entry);
-            LionCommanderPlugin.Log.LogInfo("[lion-cmdr] added Lion to Space Marines hero list");
+            if (text.StartsWith("unit_spm_"))
+            {
+                spaceMarines = true;
+            }
+
+            if (text == LionCommanderPlugin.LionId)
+            {
+                hasLion = true;
+            }
         }
-        catch (System.Exception e)
+
+        if (!spaceMarines || hasLion)
         {
-            LionCommanderPlugin.Log.LogError("[lion-cmdr] EX " + e);
+            return;
         }
+
+        vm.AvailableEntries.Add(new DropDownImageEntry(LionCommanderPlugin.LionId, LionCommanderPlugin.LionIcon));
+        LionCommanderPlugin.Logger.LogInfo("[lion-cmdr] added Lion to Space Marines hero list");
+    }
+}
+
+internal static class LionSelection
+{
+    internal static readonly ConcurrentDictionary<BattleSlotId, byte> SelectedSlots = new();
+
+    internal static bool HasLionIdentifier(List<string> identifiers)
+    {
+        if (identifiers == null)
+        {
+            return false;
+        }
+
+        for (int i = 0; i < identifiers.Count; i++)
+        {
+            if (identifiers[i] == LionCommanderPlugin.LionId)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    internal static bool AddLionIdentifier(List<string> identifiers)
+    {
+        if (identifiers == null)
+        {
+            return false;
+        }
+
+        if (!HasLionIdentifier(identifiers))
+        {
+            identifiers.Add(LionCommanderPlugin.LionId);
+        }
+
+        return true;
     }
 }

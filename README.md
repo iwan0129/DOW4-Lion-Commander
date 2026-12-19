@@ -7,7 +7,10 @@ A mod that makes **Lion El'Jonson** (Primarch of the Dark Angels, entity
 The mod is a BepInEx 6 (IL2CPP) plugin. It hooks
 `PlayerSlotViewModel.RefreshFactionHeroes` (Harmony postfix) and appends the
 Lion to the Space Marines available-heroes list, using the game's own icon
-(`UnitCardSpriteAtlas$$Square_UnitCard_SPM_DA_Primarch`).
+(`UnitCardSpriteAtlas$$Square_UnitCard_SPM_DA_Primarch`). Its
+`OnFactionHeroChanged` prefix handles the injected Lion separately from the
+game's original dropdown handler, then carries the selection through the
+matching battle slot.
 
 ## Requirements
 
@@ -17,8 +20,9 @@ Lion to the Space Marines available-heroes list, using the game's own icon
 
 ## Installation (prebuilt DLL)
 
-1. Download `LionCommander.dll` from the [releases page](../../releases) (or
-   build it yourself, see "Building from source").
+1. Download and extract the `LionCommander-1.0.0.zip` asset from the
+   [releases page](../../releases) (or build it yourself, see "Building from
+   source").
 2. Copy it into the plugins folder:
    `<SteamLibrary>\steamapps\common\DawnOfWar4\DawnOfWar4\BepInEx\plugins\LionCommander\LionCommander.dll`
    (create the `LionCommander` folder if it doesn't exist).
@@ -60,12 +64,16 @@ The plugin logs to `<...>\DawnOfWar4\BepInEx\LogOutput.log`:
 
 - `[lion-cmdr] plugin loaded` — the plugin loaded.
 - `[lion-cmdr] added Lion to Space Marines hero list` — the Lion was added to the menu.
+- `[lion-cmdr] unable to ...` — the Lion selection could not be applied or
+  registered for a slot.
 
 If something doesn't work, check that log.
 
 ## How it works (technical)
 
-- Harmony postfix on `Assets.Code.UI.com.kingart.dow.ui.Party.PlayerSlotViewModel.RefreshFactionHeroes`.
+- Harmony postfix on `PlayerSlotViewModel.RefreshFactionHeroes` to add the Lion entry.
+- Harmony prefix on `PlayerSlotViewModel.OnFactionHeroChanged` to skip the original handler for the injected Lion entry (whose index is outside the game's original list), call `GameSetupSlot.ChangeFactionHero`, and retain the selection by battle-slot ID. Other hero changes continue through the original handler.
+- Writes the Lion identifier to the corresponding `BattleSetup.Slot.ChosenHeroIdentifiers` and `BattleSlotActor.ChosenHeroIdentifiers`; registers the Lion hero mapping only for slots where it was selected.
 - Inspects `FactionHeroSetting.AvailableEntries`: if Space Marine entries
   (`unit_spm_*`) exist and `unit_spm_primarch_lion` is missing, it appends a new
   `KingArt.Ui.Public.MVVM.DropDownImageEntry` with the identifier as text and
@@ -85,8 +93,6 @@ If something doesn't work, check that log.
 - **Internal API.** It hooks a private UI method
   (`PlayerSlotViewModel.RefreshFactionHeroes`). Refactors in a patch can break
   or silently disable the mod.
-- **No in-battle verification yet.** The Lion appears in the commander list;
-  spawning in an actual battle has not been confirmed for every map.
 - **Unofficial.** Requires BepInEx, so it modifies the game folder. Uninstall
   by deleting `BepInEx\plugins\LionCommander`.
 
