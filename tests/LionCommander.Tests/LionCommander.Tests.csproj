@@ -16,5 +16,6 @@
   </ItemGroup>
   <ItemGroup>
     <Compile Include="..\..\src\LionCommander\LionSelectionState.cs" Link="LionSelectionState.cs" />
+    <Compile Include="..\..\src\LionCommander\LionDefinitionResolver.cs" Link="LionDefinitionResolver.cs" />
   </ItemGroup>
 </Project>

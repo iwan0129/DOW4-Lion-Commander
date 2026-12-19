@@ -9,17 +9,19 @@ using HarmonyLib;
 using Il2CppSystem.Collections.Generic;
 using KingArt.BattleLib.Actors;
 using KingArt.BattleLib.Config;
+using KingArt.BattleLib.Data;
 using KingArt.BattleLib.Factions;
+using KingArt.Data;
 using Assets.Code.UI.com.kingart.dow.ui.Party;
 using KingArt.Ui.Public.MVVM;
 
 [BepInPlugin("com.lion.eljonson.commander", "LionCommander", "1.0.0")]
 public class LionCommanderPlugin : BasePlugin
 {
-    public const string LionId = "unit_spm_primarch_lion";
-    public const string LionIcon = "UnitCardSpriteAtlas$$Square_UnitCard_SPM_DA_Primarch";
-
     public static ManualLogSource Logger;
+    internal static LionDefinition CurrentDefinition { get; private set; }
+
+    private static bool hasLoggedResolutionFailure;
 
     public override void Load()
     {
@@ -32,6 +34,57 @@ public class LionCommanderPlugin : BasePlugin
         harmony.CreateClassProcessor(typeof(Patch_RegisterFactionHeroes)).Patch();
         Logger.LogInfo("[lion-cmdr] plugin loaded");
     }
+
+    internal static bool TryRefreshDefinition()
+    {
+        var candidates = new System.Collections.Generic.List<LionDefinitionCandidate>();
+        var unitDataEntries = AbstractScriptableData<UnitData>.AllEntries();
+        if (unitDataEntries == null)
+        {
+            return LogResolutionFailure();
+        }
+
+        foreach (var unitData in unitDataEntries)
+        {
+            if (unitData == null
+                || !LionDefinitionResolver.MatchesLionIdentity(
+                    unitData.DisplayName,
+                    unitData.Faction == Faction.SpaceMarine))
+            {
+                continue;
+            }
+
+            var uiData = KingArt.Data.AbstractSystemData<UIEntitySimulationData>
+                .GetFirstEntry<UIEntityData>(unitData.Identifier) as UIEntityData;
+            candidates.Add(new LionDefinitionCandidate(
+                unitData.Identifier,
+                unitData.DisplayName,
+                isSpaceMarine: true,
+                uiData == null ? null : uiData.CardSquareIdentifier));
+        }
+
+        if (!LionDefinitionResolver.TryResolve(candidates, out var definition))
+        {
+            return LogResolutionFailure();
+        }
+
+        CurrentDefinition = definition;
+        hasLoggedResolutionFailure = false;
+        return true;
+    }
+
+    private static bool LogResolutionFailure()
+    {
+        CurrentDefinition = null;
+        if (!hasLoggedResolutionFailure)
+        {
+            Logger.LogWarning(
+                "[lion-cmdr] unable to resolve a unique Lion unit with complete Space Marines UI metadata; skipping the hero entry");
+            hasLoggedResolutionFailure = true;
+        }
+
+        return false;
+    }
 }
 
 [HarmonyPatch(typeof(PlayerSlotViewModel), "OnFactionHeroChanged")]
@@ -40,7 +93,8 @@ public class Patch_OnFactionHeroChanged
     private static bool Prefix(PlayerSlotViewModel __instance, DropDownImageEntry __0)
     {
         var battleSlotId = __instance.AssignedBattleSlotId;
-        if (__0 == null || __0.Text != LionCommanderPlugin.LionId)
+        var definition = LionCommanderPlugin.CurrentDefinition;
+        if (definition == null || __0 == null || __0.Text != definition.Identifier)
         {
             LionSelection.SelectedSlots.Clear(battleSlotId);
             return true;
@@ -54,7 +108,7 @@ public class Patch_OnFactionHeroChanged
             return false;
         }
 
-        setupSlot.ChangeFactionHero(LionCommanderPlugin.LionId);
+        setupSlot.ChangeFactionHero(definition.Identifier);
         var battleSetupSlot = setupSlot.BattleSetup;
         if (battleSetupSlot == null)
         {
@@ -67,7 +121,7 @@ public class Patch_OnFactionHeroChanged
             battleSetupSlot.ChosenHeroIdentifiers = new List<string>();
         }
 
-        LionSelection.AddLionIdentifier(battleSetupSlot.ChosenHeroIdentifiers);
+        LionSelection.AddLionIdentifier(battleSetupSlot.ChosenHeroIdentifiers, definition.Identifier);
         return false;
     }
 }
@@ -99,7 +153,8 @@ public class Patch_BattleSlotActorChosenHeroIdentifiers
             return;
         }
 
-        if (!LionSelection.AddLionIdentifier(__0))
+        var definition = LionCommanderPlugin.CurrentDefinition;
+        if (definition == null || !LionSelection.AddLionIdentifier(__0, definition.Identifier))
         {
             LionCommanderPlugin.Logger.LogWarning("[lion-cmdr] unable to write Lion selection to battle slot actor");
         }
@@ -115,7 +170,8 @@ public class Patch_RegisterFactionHeroes
 
     private static void Postfix(HeroSystem __instance, BattleSetup __1)
     {
-        if (__1 == null)
+        var definition = LionCommanderPlugin.CurrentDefinition;
+        if (__1 == null || definition == null)
         {
             return;
         }
@@ -126,14 +182,16 @@ public class Patch_RegisterFactionHeroes
                 || battleSetupSlot == null
                 || !LionSelection.SelectedSlots.ShouldRegisterHero(
                     selectedSlot,
-                    LionSelection.HasLionIdentifier(battleSetupSlot.ChosenHeroIdentifiers)))
+                    LionSelection.HasLionIdentifier(
+                        battleSetupSlot.ChosenHeroIdentifiers,
+                        definition.Identifier)))
             {
                 continue;
             }
 
             var registered = TryRegisterHeroMethod.Invoke(
                 __instance,
-                new object[] { selectedSlot, LionCommanderPlugin.LionId, LionCommanderPlugin.LionId });
+                new object[] { selectedSlot, definition.Identifier, definition.Identifier });
             if (registered is bool result && !result)
             {
                 LionCommanderPlugin.Logger.LogWarning(
@@ -154,6 +212,12 @@ public class Patch_RefreshFactionHeroes
             return;
         }
 
+        if (!LionCommanderPlugin.TryRefreshDefinition())
+        {
+            return;
+        }
+
+        var definition = LionCommanderPlugin.CurrentDefinition;
         bool spaceMarines = false;
         bool hasLion = false;
         int n = vm.AvailableEntries.Count;
@@ -170,7 +234,7 @@ public class Patch_RefreshFactionHeroes
                 spaceMarines = true;
             }
 
-            if (text == LionCommanderPlugin.LionId)
+            if (text == definition.Identifier)
             {
                 hasLion = true;
             }
@@ -181,7 +245,7 @@ public class Patch_RefreshFactionHeroes
             return;
         }
 
-        vm.AvailableEntries.Add(new DropDownImageEntry(LionCommanderPlugin.LionId, LionCommanderPlugin.LionIcon));
+        vm.AvailableEntries.Add(new DropDownImageEntry(definition.Identifier, definition.Icon));
         LionCommanderPlugin.Logger.LogInfo("[lion-cmdr] added Lion to Space Marines hero list");
     }
 }
@@ -190,7 +254,7 @@ internal static class LionSelection
 {
     internal static readonly LionSelectionState<BattleSlotId> SelectedSlots = new();
 
-    internal static bool HasLionIdentifier(List<string> identifiers)
+    internal static bool HasLionIdentifier(List<string> identifiers, string lionIdentifier)
     {
         if (identifiers == null)
         {
@@ -199,7 +263,7 @@ internal static class LionSelection
 
         for (int i = 0; i < identifiers.Count; i++)
         {
-            if (identifiers[i] == LionCommanderPlugin.LionId)
+            if (identifiers[i] == lionIdentifier)
             {
                 return true;
             }
@@ -208,16 +272,16 @@ internal static class LionSelection
         return false;
     }
 
-    internal static bool AddLionIdentifier(List<string> identifiers)
+    internal static bool AddLionIdentifier(List<string> identifiers, string lionIdentifier)
     {
-        if (identifiers == null)
+        if (identifiers == null || string.IsNullOrWhiteSpace(lionIdentifier))
         {
             return false;
         }
 
-        if (!HasLionIdentifier(identifiers))
+        if (!HasLionIdentifier(identifiers, lionIdentifier))
         {
-            identifiers.Add(LionCommanderPlugin.LionId);
+            identifiers.Add(lionIdentifier);
         }
 
         return true;

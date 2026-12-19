@@ -15,6 +15,10 @@
     <Reference Include="Il2CppSystem"><HintPath>$(GameDir)\interop\Il2CppSystem.dll</HintPath></Reference>
     <Reference Include="UnityEngine.CoreModule"><HintPath>$(GameDir)\interop\UnityEngine.CoreModule.dll</HintPath></Reference>
     <Reference Include="KingArt.BattleLib.Public"><HintPath>$(GameDir)\interop\KingArt.BattleLib.Public.dll</HintPath></Reference>
+    <Reference Include="Dow4.Data.Standalone"><HintPath>$(GameDir)\interop\Dow4.Data.Standalone.dll</HintPath></Reference>
+    <Reference Include="Dow4.Data.Entities.Standalone"><HintPath>$(GameDir)\interop\Dow4.Data.Entities.Standalone.dll</HintPath></Reference>
+    <Reference Include="Dow4.ListWrapper"><HintPath>$(GameDir)\interop\Dow4.ListWrapper.dll</HintPath></Reference>
+    <Reference Include="KingArt.scriptableobjects.Public"><HintPath>$(GameDir)\interop\KingArt.scriptableobjects.Public.dll</HintPath></Reference>
     <Reference Include="KingArt.Ui.Public"><HintPath>$(GameDir)\interop\KingArt.Ui.Public.dll</HintPath></Reference>
     <Reference Include="KingArt.Utils.Public"><HintPath>$(GameDir)\interop\KingArt.Utils.Public.dll</HintPath></Reference>
     <Reference Include="Assembly-CSharp"><HintPath>$(GameDir)\interop\Assembly-CSharp.dll</HintPath></Reference>
