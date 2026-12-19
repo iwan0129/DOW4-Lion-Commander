@@ -49,4 +49,12 @@ public sealed class LionCommanderStratagemsTests
         Assert.False(LionCommanderStratagems.ShouldWhitelist(
             new[] { "unit_spm_phoboscptuniq_default" }, Lion, "strat_spm_reinforce_terminator", "unit_spm_termcptuniq_default", SpaceMarines));
     }
+
+    [Fact]
+    public void ExplainsWhyAnAbilityIsNotGranted()
+    {
+        Assert.Null(LionCommanderStratagems.GetSkipReason(Lion, "strat_spm_reinforce_terminator", "unit_spm_termcptuniq_default", SpaceMarines));
+        Assert.Contains("unit_ork_warbossuniq_default", LionCommanderStratagems.GetSkipReason(Lion, "strat_ork_attack_rokdrop", "unit_ork_warbossuniq_default", SpaceMarines));
+        Assert.Contains("own", LionCommanderStratagems.GetSkipReason(Lion, "strat_spm_attack_bombingrun", Lion, SpaceMarines));
+    }
 }

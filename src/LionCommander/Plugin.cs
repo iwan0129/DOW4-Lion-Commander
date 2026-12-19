@@ -79,7 +79,7 @@ public class LionCommanderPlugin : BasePlugin
             Logger.LogInfo("[lion-commander] Chapter Keep build option hook installed");
         }
 
-        Logger.LogInfo("[lion-commander] plugin loaded");
+        Logger.LogMessage("[lion-commander] plugin loaded");
     }
 
     internal static bool ShouldLog(string key)
@@ -184,10 +184,68 @@ public class LionCommanderPlugin : BasePlugin
         CurrentDefinition = definition;
         ChapterKeepIdentifiers = chapterKeepIdentifiers;
         SpaceMarineUnitIdentifiers = spaceMarineUnitIdentifiers;
-        Logger.LogInfo(
+        Logger.LogMessage(
             $"[lion-commander] resolved Lion metadata: identifier='{definition.Identifier}', icon='{definition.Icon}', " +
             $"Chapter Keep structures=[{string.Join(", ", chapterKeepIdentifiers)}]");
+        LogInheritedCommanderAbilities(definition.Identifier);
         return true;
+    }
+
+    private static void LogInheritedCommanderAbilities(string lionIdentifier)
+    {
+        try
+        {
+            var connectedHeroes = Patch_GrantLionCommanderStratagems.GetConnectedHeroes();
+            if (connectedHeroes == null)
+            {
+                Logger.LogWarning("[lion-commander] command point ability data is not loaded yet; abilities are reported when a battle starts");
+                return;
+            }
+
+            var byCommander = new System.Collections.Generic.SortedDictionary<string, System.Collections.Generic.List<string>>(StringComparer.Ordinal);
+            foreach (var pair in connectedHeroes)
+            {
+                if (LionCommanderStratagems.GetSkipReason(lionIdentifier, pair.Key, pair.Value, SpaceMarineUnitIdentifiers) != null)
+                {
+                    continue;
+                }
+
+                if (!byCommander.TryGetValue(pair.Value, out var abilities))
+                {
+                    abilities = new System.Collections.Generic.List<string>();
+                    byCommander[pair.Value] = abilities;
+                }
+
+                abilities.Add(pair.Key);
+            }
+
+            if (byCommander.Count == 0)
+            {
+                Logger.LogWarning("[lion-commander] found no other Space Marines commander abilities for the Lion commander");
+                return;
+            }
+
+            var parts = new System.Collections.Generic.List<string>();
+            int total = 0;
+            foreach (var pair in byCommander)
+            {
+                pair.Value.Sort(StringComparer.Ordinal);
+                total += pair.Value.Count;
+                parts.Add($"{pair.Key}: {string.Join(", ", pair.Value)}");
+            }
+
+            Logger.LogMessage(
+                $"[lion-commander] as commander the Lion inherits {total} command point abilities from {byCommander.Count} commanders " +
+                "(plus the abilities every commander has, and other mods' call-ins whitelisted for the slot)");
+            foreach (var part in parts)
+            {
+                Logger.LogInfo($"[lion-commander]   {part}");
+            }
+        }
+        catch (Exception exception)
+        {
+            Logger.LogWarning($"[lion-commander] could not list the Lion commander's abilities: {exception.Message}");
+        }
     }
 
     // The production UI builds its tiles from the structure's Unity-side build options,
@@ -309,7 +367,7 @@ public class Patch_AddLionCommanderEntry
         entries.Add(new KingArt.Ui.Public.MVVM.DropDownImageEntry(definition.Identifier, definition.Icon));
         if (LionCommanderPlugin.ShouldLog("commander-entry-added"))
         {
-            LionCommanderPlugin.Logger.LogInfo("[lion-commander] added the Lion to the Space Marines commander list");
+            LionCommanderPlugin.Logger.LogMessage("[lion-commander] added the Lion to the Space Marines commander list");
         }
     }
 }
@@ -352,7 +410,7 @@ public class Patch_SelectLionCommander
             battleSetupSlot.ChosenHeroIdentifiers.Add(definition.Identifier);
         }
 
-        LionCommanderPlugin.Logger.LogInfo(
+        LionCommanderPlugin.Logger.LogMessage(
             $"[lion-commander] Lion selected as commander for battle slot {battleSetupSlot.BattleSlotId}");
         return false;
     }
@@ -379,13 +437,26 @@ public class Patch_GrantLionCommanderStratagems
             }
 
             string connectedHero = GetConnectedHero(__0);
-            if (!LionCommanderStratagems.ShouldWhitelist(
-                    ToManaged(__1.ChosenHeroIdentifiers),
-                    LionCommanderPlugin.CurrentDefinition.Identifier,
-                    __0,
-                    connectedHero,
-                    LionCommanderPlugin.SpaceMarineUnitIdentifiers))
+            var chosenHeroes = ToManaged(__1.ChosenHeroIdentifiers);
+            string lionIdentifier = LionCommanderPlugin.CurrentDefinition.Identifier;
+            if (!LionCommanderStratagems.IsLionChosen(chosenHeroes, lionIdentifier))
             {
+                return;
+            }
+
+            string skipReason = LionCommanderStratagems.GetSkipReason(
+                lionIdentifier,
+                __0,
+                connectedHero,
+                LionCommanderPlugin.SpaceMarineUnitIdentifiers);
+            if (skipReason != null)
+            {
+                if (LionCommanderPlugin.ShouldLog($"stratagem-skipped:{__1.Id}:{__0}"))
+                {
+                    LionCommanderPlugin.Logger.LogInfo(
+                        $"[lion-commander] Lion commander in slot {__1.Id}: ability '{__0}' left to the game: {skipReason}");
+                }
+
                 return;
             }
 
@@ -404,7 +475,7 @@ public class Patch_GrantLionCommanderStratagems
 
             if (LionCommanderPlugin.ShouldLog($"stratagem-granted:{__1.Id}:{__0}"))
             {
-                LionCommanderPlugin.Logger.LogInfo(
+                LionCommanderPlugin.Logger.LogMessage(
                     $"[lion-commander] Lion commander in slot {__1.Id}: granted command point ability '{__0}' of '{connectedHero}'");
             }
         }
@@ -448,7 +519,7 @@ public class Patch_GrantLionCommanderStratagems
         return false;
     }
 
-    private static string GetConnectedHero(string stratagemIdentifier)
+    internal static string GetConnectedHero(string stratagemIdentifier)
     {
         if (connectedHeroes == null)
         {
@@ -473,10 +544,21 @@ public class Patch_GrantLionCommanderStratagems
                 }
             }
 
-            connectedHeroes = map;
+            if (map.Count > 0)
+            {
+                connectedHeroes = map;
+            }
         }
 
-        return connectedHeroes.TryGetValue(stratagemIdentifier, out var connected) ? connected : null;
+        return connectedHeroes != null && connectedHeroes.TryGetValue(stratagemIdentifier, out var connected)
+            ? connected
+            : null;
+    }
+
+    internal static System.Collections.Generic.IReadOnlyDictionary<string, string> GetConnectedHeroes()
+    {
+        GetConnectedHero(string.Empty);
+        return connectedHeroes;
     }
 
     private static System.Collections.Generic.List<string> ToManaged(Il2CppSystem.Collections.Generic.List<string> list)
@@ -583,7 +665,7 @@ public class Patch_AddLionBuildOption
             productionSystem.IsProductionProvider(entityId, out var providerId);
             productionSystem.TryGetProductionOptionModelId(providerId, definition.Identifier, out var optionId);
             var model = productionSystem.GetProductionOption(optionId);
-            LionCommanderPlugin.Logger.LogInfo(
+            LionCommanderPlugin.Logger.LogMessage(
                 $"[lion-commander] added the Lion to Chapter Keep '{structureIdentifier}' production: entity={entityId}, slot={battleSlotId}, " +
                 $"option={optionId}, status={model?.Status}, limited={model?.IsLimitedUnit}");
         }

@@ -77,16 +77,24 @@ are not included in this repository or available on standard hosted runners.
 
 ## Diagnostics
 
-The plugin logs to `<...>\DawnOfWar4\BepInEx\LogOutput.log`:
+The plugin logs to the BepInEx console window and to
+`<...>\DawnOfWar4\BepInEx\LogOutput.log`. The key lines are logged at
+`Message` level, so they show in white in the console:
 
 - `[lion-commander] plugin loaded` — the plugin loaded.
 - `[lion-commander] resolved Lion metadata` — the unit identifier and icon
   were found in the loaded game data.
+- `[lion-commander] as commander the Lion inherits ...` — the other Space
+  Marines commanders' abilities found in the game data, listed per commander.
+  The game decides which of them it offers in a battle.
 - `[lion-commander] added the Lion to the Space Marines commander list` and
   `Lion selected as commander for battle slot ...` — the commander selection
   works.
 - `[lion-commander] Lion commander in slot ...: granted command point ability ...`
   — an ability of another Space Marines commander was granted to the Lion.
+- `[lion-commander] Lion commander in slot ...: ability ... left to the game: ...`
+  — an ability the plugin did not change, with the reason (for example, an
+  ability every commander already has).
 - `[lion-commander] added the Lion to Chapter Keep ... production` — the
   production option was registered in the battle.
 - `[lion-commander] ... skipping the Lion production option` — the game data

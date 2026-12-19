@@ -32,11 +32,41 @@ internal static class LionCommanderStratagems
         ICollection<string> factionCommanderIdentifiers)
     {
         return IsLionChosen(chosenHeroIdentifiers, lionIdentifier)
-            && !string.IsNullOrWhiteSpace(stratagemIdentifier)
-            && !stratagemIdentifier.StartsWith("strat_gm_", StringComparison.Ordinal)
-            && !string.IsNullOrWhiteSpace(connectedHeroIdentifier)
-            && !string.Equals(connectedHeroIdentifier, lionIdentifier, StringComparison.Ordinal)
-            && factionCommanderIdentifiers != null
-            && factionCommanderIdentifiers.Contains(connectedHeroIdentifier);
+            && GetSkipReason(lionIdentifier, stratagemIdentifier, connectedHeroIdentifier, factionCommanderIdentifiers) == null;
+    }
+
+    // Why a command point ability offered to the Lion's slot is not granted, or null when it is granted.
+    internal static string GetSkipReason(
+        string lionIdentifier,
+        string stratagemIdentifier,
+        string connectedHeroIdentifier,
+        ICollection<string> factionCommanderIdentifiers)
+    {
+        if (string.IsNullOrWhiteSpace(stratagemIdentifier))
+        {
+            return "no ability identifier";
+        }
+
+        if (stratagemIdentifier.StartsWith("strat_gm_", StringComparison.Ordinal))
+        {
+            return "God Machines call-in hidden for every commander";
+        }
+
+        if (string.IsNullOrWhiteSpace(connectedHeroIdentifier))
+        {
+            return "not tied to a commander (the game grants it to every commander)";
+        }
+
+        if (string.Equals(connectedHeroIdentifier, lionIdentifier, StringComparison.Ordinal))
+        {
+            return "the Lion's own ability";
+        }
+
+        if (factionCommanderIdentifiers == null || !factionCommanderIdentifiers.Contains(connectedHeroIdentifier))
+        {
+            return $"belongs to '{connectedHeroIdentifier}', which is not a Space Marines commander";
+        }
+
+        return null;
     }
 }
