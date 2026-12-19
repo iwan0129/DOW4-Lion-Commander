@@ -22,7 +22,8 @@ public class LionCommanderPlugin : BasePlugin
     internal static UnitData CurrentLionUnitData { get; private set; }
     internal static UIEntityData CurrentLionUiEntityData { get; private set; }
     internal static System.Collections.Generic.HashSet<string> SpaceMarineUnitIdentifiers { get; private set; }
-    private static volatile int selectedProductionEntityId;
+    private static volatile LionProductionSelectionContext selectedProductionContext =
+        new(0, string.Empty);
 
     private static bool hasAttemptedDefinitionResolution;
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> missingProductionModels =
@@ -35,10 +36,10 @@ public class LionCommanderPlugin : BasePlugin
         int,
         ProductionOptionId> lionProductionOptionsByEntity = new();
 
-    internal static int SelectedProductionEntityId
+    internal static LionProductionSelectionContext SelectedProductionContext
     {
-        get => selectedProductionEntityId;
-        set => selectedProductionEntityId = value;
+        get => selectedProductionContext;
+        set => selectedProductionContext = value;
     }
 
     public override void Load()
@@ -288,8 +289,9 @@ public class Patch_ExposeLionProductionOption
     internal static void Prefix(ProductionSystem __instance, ref ProductionProviderId __0)
     {
         var providerMap = __instance?._entityIdToProducerId;
-        int selectedEntityId = LionCommanderPlugin.SelectedProductionEntityId;
-        if (providerMap == null || selectedEntityId <= 0)
+        var selection = LionCommanderPlugin.SelectedProductionContext;
+        if (providerMap == null || selection.EntityId <= 0
+            || string.IsNullOrWhiteSpace(selection.ProviderId))
         {
             return;
         }
@@ -297,13 +299,13 @@ public class Patch_ExposeLionProductionOption
         var providers = new System.Collections.Generic.List<LionProductionProviderCandidate>();
         foreach (var entry in providerMap)
         {
-            providers.Add(new LionProductionProviderCandidate(entry.Key, entry.Value.ToString()));
+            providers.Add(new LionProductionProviderCandidate(entry.Value.ToString()));
         }
 
         string currentProviderId = __0.ToString();
-        if (!LionProductionProviderSelector.TrySelectUniqueProvider(
+        if (!LionProductionProviderSelector.TrySelectProvider(
                 providers,
-                selectedEntityId,
+                selection.ProviderId,
                 currentProviderId,
                 out var selectedProviderId))
         {
@@ -322,7 +324,7 @@ public class Patch_ExposeLionProductionOption
                     $"redirect:{currentProviderId}:{selectedProviderId}"))
             {
                 LionCommanderPlugin.Logger.LogInfo(
-                $"[lion-cmdr] redirected production query from provider {currentProviderId} to Chapter Keep entity {selectedEntityId} provider {selectedProviderId}");
+                    $"[lion-cmdr] redirected production query from provider {currentProviderId} to selected Chapter Keep provider {selectedProviderId}");
             }
 
             return;
@@ -367,13 +369,14 @@ public class Patch_ExposeLionProductionOption
 
         LogProductionProviderInventory(__instance);
 
-        int selectedEntityId = LionCommanderPlugin.SelectedProductionEntityId;
-        if (selectedEntityId <= 0 || producer.EntityId != selectedEntityId)
+        var selection = LionCommanderPlugin.SelectedProductionContext;
+        if (selection.EntityId <= 0
+            || !string.Equals(selection.ProviderId, providerId, StringComparison.Ordinal))
         {
             if (LionCommanderPlugin.ShouldLogProductionDiagnostic("chapter-keep-context-missing:" + providerId))
             {
                 LionCommanderPlugin.Logger.LogWarning(
-                    $"[lion-cmdr] production hook skipped provider {providerId}: it is not the selected Chapter Keep provider");
+                    $"[lion-cmdr] production hook skipped provider {providerId}: selected Chapter Keep context is entity {selection.EntityId}, provider {selection.ProviderId}");
             }
 
             return;
@@ -423,7 +426,7 @@ public class Patch_ExposeLionProductionOption
             }
 
             LionCommanderPlugin.RememberLionProductionOption(
-                producer.EntityId,
+                selection.EntityId,
                 optionId);
         }
 
@@ -691,21 +694,24 @@ public class Patch_EnsureLionProductionOptionActor
 
     internal static void Prefix(ProductionModuleViewModel __instance)
     {
-        // Keep the selected structure available to deferred production lookups.
-        int selectedEntityId = 0;
+        // Keep the selected structure and provider available to deferred production lookups.
+        var selection = new LionProductionSelectionContext(0, string.Empty);
         if (__instance != null)
         {
             var structure = __instance._selectedStructureData;
             if (structure != null
                 && LionChapterKeepResolver.IsChapterKeep(
                     structure.DisplayName,
-                    structure.Faction == Faction.SpaceMarine))
+                    structure.Faction == Faction.SpaceMarine)
+                && __instance._producerActor != null)
             {
-                selectedEntityId = __instance._currentlySelectedStructureEntityId;
+                selection = new LionProductionSelectionContext(
+                    __instance._currentlySelectedStructureEntityId,
+                    __instance._producerActor.SimulationId.ToString());
             }
         }
 
-        LionCommanderPlugin.SelectedProductionEntityId = selectedEntityId;
+        LionCommanderPlugin.SelectedProductionContext = selection;
     }
 
     internal static void Postfix(ProductionModuleViewModel __instance)
@@ -716,7 +722,7 @@ public class Patch_EnsureLionProductionOptionActor
         }
 
         int entityId = __instance._currentlySelectedStructureEntityId;
-        if (LionCommanderPlugin.SelectedProductionEntityId != entityId)
+        if (LionCommanderPlugin.SelectedProductionContext.EntityId != entityId)
         {
             return;
         }

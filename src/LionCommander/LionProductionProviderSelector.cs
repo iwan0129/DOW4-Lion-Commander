@@ -3,65 +3,45 @@ using System.Collections.Generic;
 
 internal sealed class LionProductionProviderCandidate
 {
-    internal LionProductionProviderCandidate(int entityId, string providerId)
+    internal LionProductionProviderCandidate(string providerId)
     {
-        EntityId = entityId;
         ProviderId = providerId;
     }
 
-    internal int EntityId { get; }
     internal string ProviderId { get; }
 }
 
 internal static class LionProductionProviderSelector
 {
-    internal static bool TrySelectUniqueProvider(
+    internal static bool TrySelectProvider(
         IEnumerable<LionProductionProviderCandidate> providers,
-        int selectedEntityId,
+        string selectedProviderId,
         string requestedProviderId,
-        out string selectedProviderId)
+        out string redirectedProviderId)
     {
-        selectedProviderId = string.Empty;
+        redirectedProviderId = string.Empty;
         if (providers == null
-            || selectedEntityId <= 0
+            || string.IsNullOrWhiteSpace(selectedProviderId)
             || string.IsNullOrWhiteSpace(requestedProviderId))
         {
             return false;
         }
 
-        var matchingProviders = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var provider in providers)
-        {
-            if (provider == null
-                || string.IsNullOrWhiteSpace(provider.ProviderId)
-                || provider.EntityId != selectedEntityId)
-            {
-                continue;
-            }
-
-            if (string.Equals(
-                    provider.ProviderId,
-                    requestedProviderId,
-                    StringComparison.Ordinal))
-            {
-                return false;
-            }
-
-            matchingProviders.Add(provider.ProviderId);
-            if (matchingProviders.Count > 1)
-            {
-                return false;
-            }
-        }
-
-        if (matchingProviders.Count != 1)
+        if (string.Equals(selectedProviderId, requestedProviderId, StringComparison.Ordinal))
         {
             return false;
         }
 
-        foreach (var providerId in matchingProviders)
+        foreach (var provider in providers)
         {
-            selectedProviderId = providerId;
+            if (provider == null
+                || string.IsNullOrWhiteSpace(provider.ProviderId)
+                || !string.Equals(provider.ProviderId, selectedProviderId, StringComparison.Ordinal))
+            {
+                continue;
+            }
+
+            redirectedProviderId = provider.ProviderId;
             return true;
         }
 

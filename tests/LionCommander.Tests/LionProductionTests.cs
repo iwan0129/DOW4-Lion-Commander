@@ -192,58 +192,51 @@ public sealed class LionProductionTests
     }
 
     [Fact]
-    public void ProductionProviderSelectorChoosesTheProviderForTheSelectedEntity()
+    public void ProductionProviderSelectorChoosesTheSelectedChapterKeepProvider()
     {
         var providers = new[]
         {
-            new LionProductionProviderCandidate(1, "2"),
-            new LionProductionProviderCandidate(2, "1")
+            new LionProductionProviderCandidate("2"),
+            new LionProductionProviderCandidate("1")
         };
 
-        Assert.True(LionProductionProviderSelector.TrySelectUniqueProvider(
+        Assert.True(LionProductionProviderSelector.TrySelectProvider(
             providers,
-            selectedEntityId: 1,
+            selectedProviderId: "2",
             "1",
             out var selectedProvider));
         Assert.Equal("2", selectedProvider);
     }
 
     [Fact]
-    public void ProductionProviderSelectorDoesNotRedirectAmbiguousOrAlreadySelectedProviders()
+    public void ProductionProviderSelectorDoesNotRedirectMissingOrAlreadySelectedProviders()
     {
-        var ambiguousProviders = new[]
+        var providers = new[]
         {
-            new LionProductionProviderCandidate(1, "2"),
-            new LionProductionProviderCandidate(1, "3"),
-            new LionProductionProviderCandidate(2, "1")
+            new LionProductionProviderCandidate("2"),
+            new LionProductionProviderCandidate("1")
         };
-        Assert.False(LionProductionProviderSelector.TrySelectUniqueProvider(
-            ambiguousProviders,
-            selectedEntityId: 1,
+
+        Assert.False(LionProductionProviderSelector.TrySelectProvider(
+            providers,
+            selectedProviderId: "3",
             "1",
-            out var ambiguousProvider));
-        Assert.Empty(ambiguousProvider);
+            out var missingProvider));
+        Assert.Empty(missingProvider);
 
-        Assert.False(LionProductionProviderSelector.TrySelectUniqueProvider(
-            ambiguousProviders,
-            selectedEntityId: 1,
-            "4",
-            out var multipleProviderMatches));
-        Assert.Empty(multipleProviderMatches);
-
-        Assert.False(LionProductionProviderSelector.TrySelectUniqueProvider(
-            ambiguousProviders,
-            selectedEntityId: 1,
+        Assert.False(LionProductionProviderSelector.TrySelectProvider(
+            providers,
+            selectedProviderId: "2",
             "2",
             out var alreadySelectedProvider));
         Assert.Empty(alreadySelectedProvider);
 
-        Assert.False(LionProductionProviderSelector.TrySelectUniqueProvider(
-            ambiguousProviders,
-            selectedEntityId: 0,
+        Assert.False(LionProductionProviderSelector.TrySelectProvider(
+            null!,
+            selectedProviderId: "2",
             "1",
-            out var missingEntityProvider));
-        Assert.Empty(missingEntityProvider);
+            out var missingProviders));
+        Assert.Empty(missingProviders);
     }
 
     [Fact]
