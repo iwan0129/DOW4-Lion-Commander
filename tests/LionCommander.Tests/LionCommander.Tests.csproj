@@ -17,5 +17,9 @@
   <ItemGroup>
     <Compile Include="..\..\src\LionCommander\LionDefinitionResolver.cs" Link="LionDefinitionResolver.cs" />
     <Compile Include="..\..\src\LionCommander\LionSelectionState.cs" Link="LionSelectionState.cs" />
+    <Compile Include="..\..\src\LionCommander\LionProductionOptionVisibility.cs" Link="LionProductionOptionVisibility.cs" />
+    <Compile Include="..\..\src\LionCommander\LionProductionOptionTemplateSelector.cs" Link="LionProductionOptionTemplateSelector.cs" />
+    <Compile Include="..\..\src\LionCommander\LionProductionProviderSelector.cs" Link="LionProductionProviderSelector.cs" />
+    <Compile Include="..\..\src\LionCommander\LionProductionOptionActorRegistration.cs" Link="LionProductionOptionActorRegistration.cs" />
   </ItemGroup>
 </Project>

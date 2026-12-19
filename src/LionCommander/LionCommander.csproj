@@ -20,7 +20,9 @@
     <Reference Include="Dow4.ListWrapper"><HintPath>$(GameDir)\interop\Dow4.ListWrapper.dll</HintPath></Reference>
     <Reference Include="KingArt.scriptableobjects.Public"><HintPath>$(GameDir)\interop\KingArt.scriptableobjects.Public.dll</HintPath></Reference>
     <Reference Include="KingArt.Ui.Public"><HintPath>$(GameDir)\interop\KingArt.Ui.Public.dll</HintPath></Reference>
+    <Reference Include="KingArt.Input.Public"><HintPath>$(GameDir)\interop\KingArt.Input.Public.dll</HintPath></Reference>
     <Reference Include="KingArt.Utils.Public"><HintPath>$(GameDir)\interop\KingArt.Utils.Public.dll</HintPath></Reference>
+    <Reference Include="KingArt.DOW.Utils.Public"><HintPath>$(GameDir)\interop\KingArt.DOW.Utils.Public.dll</HintPath></Reference>
     <Reference Include="Assembly-CSharp"><HintPath>$(GameDir)\interop\Assembly-CSharp.dll</HintPath></Reference>
   </ItemGroup>
 </Project>
