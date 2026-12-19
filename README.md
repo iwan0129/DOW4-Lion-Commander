@@ -17,8 +17,8 @@ Lion to the Space Marines available-heroes list, using the game's own icon
 
 ## Installation (prebuilt DLL)
 
-1. Take the DLL from `dist/LionCommander.dll` (or build it yourself, see
-   "Building from source").
+1. Download `LionCommander.dll` from the [releases page](../../releases) (or
+   build it yourself, see "Building from source").
 2. Copy it into the plugins folder:
    `<SteamLibrary>\steamapps\common\DawnOfWar4\DawnOfWar4\BepInEx\plugins\LionCommander\LionCommander.dll`
    (create the `LionCommander` folder if it doesn't exist).
