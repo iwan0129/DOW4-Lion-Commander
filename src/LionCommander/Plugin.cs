@@ -12,9 +12,7 @@ using KingArt.BattleLib.Production;
 using KingArt.BattleLib.Resources;
 using KingArt.Data;
 using KingArt.ListWrapper;
-using Assets.Code.UI.com.kingart.dow.ui.Party;
 using KingArt.UI.DataBindingItems.InGameHud;
-using KingArt.Ui.Public.MVVM;
 
 [BepInPlugin("com.lion.eljonson.commander", "LionCommander", "1.0.0")]
 public class LionCommanderPlugin : BasePlugin
@@ -24,7 +22,8 @@ public class LionCommanderPlugin : BasePlugin
     internal static UnitData CurrentLionUnitData { get; private set; }
     internal static UIEntityData CurrentLionUiEntityData { get; private set; }
     internal static System.Collections.Generic.HashSet<string> SpaceMarineUnitIdentifiers { get; private set; }
-    internal static readonly LionSelectionState SelectedSlots = new();
+    [ThreadStatic]
+    private static int selectedProductionEntityId;
 
     private static bool hasAttemptedDefinitionResolution;
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> missingProductionModels =
@@ -35,15 +34,19 @@ public class LionCommanderPlugin : BasePlugin
         new(StringComparer.Ordinal);
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<
         int,
-        (ProductionOptionId OptionId, string BattleSlotId)> lionProductionOptionsByEntity = new();
+        ProductionOptionId> lionProductionOptionsByEntity = new();
+
+    internal static int SelectedProductionEntityId
+    {
+        get => selectedProductionEntityId;
+        set => selectedProductionEntityId = value;
+    }
 
     public override void Load()
     {
         Logger = ((BasePlugin)this).Log;
         var harmony = new Harmony("com.lion.eljonson.commander");
-        harmony.CreateClassProcessor(typeof(Patch_RefreshFactionHeroes)).Patch();
-        harmony.CreateClassProcessor(typeof(Patch_OnFactionHeroChanged)).Patch();
-        harmony.CreateClassProcessor(typeof(Patch_OnFactionChanged)).Patch();
+        harmony.CreateClassProcessor(typeof(Patch_RemoveLionCommander)).Patch();
         var productionOptionsMethod = AccessTools.Method(
             typeof(ProductionSystem),
             nameof(ProductionSystem.GetAvailableProductionOptionsFill));
@@ -75,9 +78,15 @@ public class LionCommanderPlugin : BasePlugin
         {
             harmony.Patch(
                 refreshProductionOptionsMethod,
+                prefix: new HarmonyMethod(
+                    typeof(Patch_EnsureLionProductionOptionActor),
+                    nameof(Patch_EnsureLionProductionOptionActor.Prefix)),
                 postfix: new HarmonyMethod(
                     typeof(Patch_EnsureLionProductionOptionActor),
-                    nameof(Patch_EnsureLionProductionOptionActor.Postfix)));
+                    nameof(Patch_EnsureLionProductionOptionActor.Postfix)),
+                finalizer: new HarmonyMethod(
+                    typeof(Patch_EnsureLionProductionOptionActor),
+                    nameof(Patch_EnsureLionProductionOptionActor.Finalizer)));
             Logger.LogInfo("[lion-cmdr] production UI refresh hook installed");
         }
 
@@ -185,7 +194,7 @@ public class LionCommanderPlugin : BasePlugin
         CurrentDefinition = null;
         CurrentLionUnitData = null;
         CurrentLionUiEntityData = null;
-        Logger.LogWarning($"[lion-cmdr] {reason}; skipping the Lion hero entry");
+        Logger.LogWarning($"[lion-cmdr] {reason}; skipping the Lion production option");
         return false;
     }
 
@@ -206,97 +215,74 @@ public class LionCommanderPlugin : BasePlugin
 
     internal static void RememberLionProductionOption(
         int entityId,
-        string battleSlotId,
         ProductionOptionId optionId)
     {
-        lionProductionOptionsByEntity[entityId] = (optionId, battleSlotId);
+        lionProductionOptionsByEntity[entityId] = optionId;
     }
 
     internal static bool TryGetLionProductionOption(
         int entityId,
-        out ProductionOptionId optionId,
-        out string battleSlotId)
+        out ProductionOptionId optionId)
     {
         if (lionProductionOptionsByEntity.TryGetValue(entityId, out var registration))
         {
-            optionId = registration.OptionId;
-            battleSlotId = registration.BattleSlotId;
+            optionId = registration;
             return true;
         }
 
         optionId = ProductionOptionId.Invalid;
-        battleSlotId = string.Empty;
         return false;
     }
 }
 
-[HarmonyPatch(typeof(PlayerSlotViewModel), "OnFactionHeroChanged")]
-public class Patch_OnFactionHeroChanged
+[HarmonyPatch(typeof(Assets.Code.UI.com.kingart.dow.ui.Party.PlayerSlotViewModel), "RefreshFactionHeroes")]
+public class Patch_RemoveLionCommander
 {
-    private static bool Prefix(PlayerSlotViewModel __instance, DropDownImageEntry __0)
+    private static void Postfix(Assets.Code.UI.com.kingart.dow.ui.Party.PlayerSlotViewModel __instance)
     {
-        var battleSlotId = __instance.AssignedBattleSlotId;
+        if (__instance == null || !LionCommanderPlugin.TryRefreshDefinition())
+        {
+            return;
+        }
+
         var definition = LionCommanderPlugin.CurrentDefinition;
-        if (definition == null || __0 == null || __0.Text != definition.Identifier)
+        var heroSetting = __instance.FactionHeroSetting;
+        if (heroSetting?.AvailableEntries != null)
         {
-            LionCommanderPlugin.SelectedSlots.Clear(GetSelectionSlotId(__instance));
-            return true;
+            for (int index = heroSetting.AvailableEntries.Count - 1; index >= 0; index--)
+            {
+                var entry = heroSetting.AvailableEntries[index];
+                if (entry != null && entry.Text == definition.Identifier)
+                {
+                    heroSetting.AvailableEntries.RemoveAt(index);
+                }
+            }
         }
 
-        LionCommanderPlugin.SelectedSlots.Clear(GetSelectionSlotId(__instance));
-        var setupSlot = __instance.AssignedSetupSlot;
-        if (setupSlot == null)
+        var chosenHeroIdentifiers = __instance.AssignedSetupSlot?.BattleSetup?.ChosenHeroIdentifiers;
+        if (chosenHeroIdentifiers == null)
         {
-            LionCommanderPlugin.Logger.LogWarning("[lion-cmdr] unable to apply Lion selection: setup slot is missing");
-            return false;
+            return;
         }
 
-        setupSlot.ChangeFactionHero(definition.Identifier);
-        var battleSetupSlot = setupSlot.BattleSetup;
-        if (battleSetupSlot == null)
+        bool removedStaleSelection = false;
+        for (int index = chosenHeroIdentifiers.Count - 1; index >= 0; index--)
         {
-            LionCommanderPlugin.Logger.LogWarning("[lion-cmdr] unable to write Lion selection to battle setup slot");
-            return false;
+            if (chosenHeroIdentifiers[index] != definition.Identifier)
+            {
+                continue;
+            }
+
+            chosenHeroIdentifiers.RemoveAt(index);
+            removedStaleSelection = true;
         }
 
-        if (battleSetupSlot.ChosenHeroIdentifiers == null)
+        if (removedStaleSelection
+            && LionCommanderPlugin.ShouldLogProductionDiagnostic("stale-commander-selection-removed"))
         {
-            battleSetupSlot.ChosenHeroIdentifiers = new List<string>();
+            LionCommanderPlugin.Logger.LogInfo(
+                "[lion-cmdr] removed the Lion from a saved commander selection; he is available through Chapter Keep production");
         }
-
-        if (!LionSelection.AddLionIdentifier(battleSetupSlot.ChosenHeroIdentifiers, definition.Identifier))
-        {
-            LionCommanderPlugin.Logger.LogWarning(
-                $"[lion-cmdr] unable to add Lion identifier to battle setup slot {battleSlotId}");
-            return false;
-        }
-
-        string setupBattleSlotId = battleSetupSlot.BattleSlotId.ToString();
-        LionCommanderPlugin.SelectedSlots.SelectLion(setupBattleSlotId);
-        LionCommanderPlugin.Logger.LogInfo(
-            $"[lion-cmdr] Lion selected for setup battle slot {setupBattleSlotId} (view-model slot {battleSlotId})");
-        LionCommanderPlugin.Logger.LogInfo(
-            $"[lion-cmdr] added Lion identifier to battle setup slot {setupBattleSlotId}");
-        return false;
-    }
-
-    internal static string GetSelectionSlotId(PlayerSlotViewModel slotViewModel)
-    {
-        var setupSlot = slotViewModel.AssignedSetupSlot;
-        var battleSetup = setupSlot == null ? null : setupSlot.BattleSetup;
-        return battleSetup == null
-            ? slotViewModel.AssignedBattleSlotId.ToString()
-            : battleSetup.BattleSlotId.ToString();
-    }
-}
-
-[HarmonyPatch(typeof(PlayerSlotViewModel), "OnFactionChanged")]
-public class Patch_OnFactionChanged
-{
-    private static void Prefix(PlayerSlotViewModel __instance)
-    {
-        LionCommanderPlugin.SelectedSlots.Clear(
-            Patch_OnFactionHeroChanged.GetSelectionSlotId(__instance));
     }
 }
 
@@ -306,7 +292,8 @@ public class Patch_ExposeLionProductionOption
     internal static void Prefix(ProductionSystem __instance, ref ProductionProviderId __0)
     {
         var providerMap = __instance?._entityIdToProducerId;
-        if (providerMap == null)
+        int selectedEntityId = LionCommanderPlugin.SelectedProductionEntityId;
+        if (providerMap == null || selectedEntityId <= 0)
         {
             return;
         }
@@ -314,19 +301,13 @@ public class Patch_ExposeLionProductionOption
         var providers = new System.Collections.Generic.List<LionProductionProviderCandidate>();
         foreach (var entry in providerMap)
         {
-            var producer = __instance.GetProductionProvider(entry.Value);
-            if (producer != null)
-            {
-                providers.Add(new LionProductionProviderCandidate(
-                    entry.Value.ToString(),
-                    producer.BattleSlotId.ToString()));
-            }
+            providers.Add(new LionProductionProviderCandidate(entry.Key, entry.Value.ToString()));
         }
 
         string currentProviderId = __0.ToString();
         if (!LionProductionProviderSelector.TrySelectUniqueProvider(
                 providers,
-                LionCommanderPlugin.SelectedSlots.SelectedSlots,
+                selectedEntityId,
                 currentProviderId,
                 out var selectedProviderId))
         {
@@ -345,7 +326,7 @@ public class Patch_ExposeLionProductionOption
                     $"redirect:{currentProviderId}:{selectedProviderId}"))
             {
                 LionCommanderPlugin.Logger.LogInfo(
-                    $"[lion-cmdr] redirected production query from provider {currentProviderId} to selected battle slot provider {selectedProviderId}");
+                $"[lion-cmdr] redirected production query from provider {currentProviderId} to Chapter Keep entity {selectedEntityId} provider {selectedProviderId}");
             }
 
             return;
@@ -364,8 +345,7 @@ public class Patch_ExposeLionProductionOption
                 $"[lion-cmdr] production hook invoked for provider {providerId}");
         }
 
-        var definition = LionCommanderPlugin.CurrentDefinition;
-        if (definition == null)
+        if (!LionCommanderPlugin.TryRefreshDefinition())
         {
             if (LionCommanderPlugin.ShouldLogProductionDiagnostic("definition-unavailable"))
             {
@@ -376,6 +356,7 @@ public class Patch_ExposeLionProductionOption
             return;
         }
 
+        var definition = LionCommanderPlugin.CurrentDefinition;
         var producer = __instance.GetProductionProvider(__0);
         if (producer == null)
         {
@@ -390,14 +371,13 @@ public class Patch_ExposeLionProductionOption
 
         LogProductionProviderInventory(__instance);
 
-        string battleSlotId = producer.BattleSlotId.ToString();
-        bool lionSelected = LionCommanderPlugin.SelectedSlots.IsLionSelected(battleSlotId);
-        if (!lionSelected)
+        int selectedEntityId = LionCommanderPlugin.SelectedProductionEntityId;
+        if (selectedEntityId <= 0 || producer.EntityId != selectedEntityId)
         {
-            if (LionCommanderPlugin.ShouldLogProductionDiagnostic("selection-missing:" + providerId))
+            if (LionCommanderPlugin.ShouldLogProductionDiagnostic("chapter-keep-context-missing:" + providerId))
             {
                 LionCommanderPlugin.Logger.LogWarning(
-                    $"[lion-cmdr] production hook skipped provider {providerId} (owner battle slot {battleSlotId}); selected setup slots: {string.Join(", ", LionCommanderPlugin.SelectedSlots.SelectedSlots)}");
+                    $"[lion-cmdr] production hook skipped provider {providerId}: it is not the selected Chapter Keep provider");
             }
 
             return;
@@ -425,7 +405,6 @@ public class Patch_ExposeLionProductionOption
         }
 
         bool shouldUnhide = LionProductionOptionVisibility.ShouldUnhide(
-            lionSelected: lionSelected,
             productionModelExists: true,
             isLimitedUnit: option.IsLimitedUnit,
             isHidden: option.Status == ProductionOptionModel.ProductionOptionStatus.Hidden);
@@ -449,7 +428,6 @@ public class Patch_ExposeLionProductionOption
 
             LionCommanderPlugin.RememberLionProductionOption(
                 producer.EntityId,
-                battleSlotId,
                 optionId);
         }
 
@@ -484,17 +462,17 @@ public class Patch_ExposeLionProductionOption
             if (shouldUnhide)
             {
                 LionCommanderPlugin.Logger.LogInfo(
-                    $"[lion-cmdr] enabled Lion commander production for provider {__0}");
+                    $"[lion-cmdr] enabled Lion Chapter Keep production for provider {__0}");
             }
             else if (option.Status == ProductionOptionModel.ProductionOptionStatus.Locked)
             {
                 LionCommanderPlugin.Logger.LogWarning(
-                    $"[lion-cmdr] Lion commander production for provider {__0} is locked by game rules");
+                    $"[lion-cmdr] Lion Chapter Keep production for provider {__0} is locked by game rules");
             }
             else
             {
                 LionCommanderPlugin.Logger.LogInfo(
-                    $"[lion-cmdr] Lion commander production is already visible for provider {__0}");
+                    $"[lion-cmdr] Lion Chapter Keep production is already visible for provider {__0}");
             }
         }
     }
@@ -715,6 +693,26 @@ public class Patch_EnsureLionProductionOptionActor
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, byte> refreshingEntities =
         new();
 
+    internal static void Prefix(ProductionModuleViewModel __instance, out int __state)
+    {
+        __state = LionCommanderPlugin.SelectedProductionEntityId;
+        LionCommanderPlugin.SelectedProductionEntityId = 0;
+        if (__instance == null)
+        {
+            return;
+        }
+
+        var structure = __instance._selectedStructureData;
+        if (structure != null
+            && LionChapterKeepResolver.IsChapterKeep(
+                structure.DisplayName,
+                structure.Faction == Faction.SpaceMarine))
+        {
+            LionCommanderPlugin.SelectedProductionEntityId =
+                __instance._currentlySelectedStructureEntityId;
+        }
+    }
+
     internal static void Postfix(ProductionModuleViewModel __instance)
     {
         if (__instance == null)
@@ -723,17 +721,15 @@ public class Patch_EnsureLionProductionOptionActor
         }
 
         int entityId = __instance._currentlySelectedStructureEntityId;
-        if (!LionCommanderPlugin.TryGetLionProductionOption(
-                entityId,
-                out var optionId,
-                out var battleSlotId)
-            || refreshingEntities.ContainsKey(entityId))
+        if (LionCommanderPlugin.SelectedProductionEntityId != entityId)
         {
             return;
         }
 
-        bool lionSelected = LionCommanderPlugin.SelectedSlots.IsLionSelected(battleSlotId);
-        if (!lionSelected)
+        if (!LionCommanderPlugin.TryGetLionProductionOption(
+                entityId,
+                out var optionId)
+            || refreshingEntities.ContainsKey(entityId))
         {
             return;
         }
@@ -772,7 +768,6 @@ public class Patch_EnsureLionProductionOptionActor
             if (LionProductionOptionActorRegistration.ShouldCreate(
                     __instance._currentlySelectedStructureEntityId,
                     entityId,
-                    lionSelected,
                     actorAlreadyExists: optionActors.ContainsKey(optionId)))
             {
                 producerActor.CreateOptionActor(optionId, entityId);
@@ -829,6 +824,12 @@ public class Patch_EnsureLionProductionOptionActor
         {
             refreshingEntities.TryRemove(entityId, out _);
         }
+    }
+
+    internal static Exception Finalizer(Exception __exception, int __state)
+    {
+        LionCommanderPlugin.SelectedProductionEntityId = __state;
+        return __exception;
     }
 
     private static bool HasLionProductionUnit(
@@ -938,83 +939,6 @@ public class Patch_EnsureLionProductionOptionActor
         {
             failureReason = "added tile did not retain the Lion production option actor";
             return false;
-        }
-
-        return true;
-    }
-}
-
-[HarmonyPatch(typeof(Assets.Code.UI.com.kingart.dow.ui.Party.PlayerSlotViewModel), "RefreshFactionHeroes")]
-public class Patch_RefreshFactionHeroes
-{
-    private static void Postfix(Assets.Code.UI.com.kingart.dow.ui.Party.PlayerSlotViewModel __instance)
-    {
-        var vm = __instance.FactionHeroSetting;
-        if (vm == null || vm.AvailableEntries == null)
-        {
-            return;
-        }
-
-        if (!LionCommanderPlugin.TryRefreshDefinition())
-        {
-            return;
-        }
-
-        var definition = LionCommanderPlugin.CurrentDefinition;
-        bool spaceMarines = false;
-        bool hasLion = false;
-        int n = vm.AvailableEntries.Count;
-        for (int i = 0; i < n; i++)
-        {
-            var text = vm.AvailableEntries[i].Text;
-            if (text == null)
-            {
-                continue;
-            }
-
-            if (LionCommanderPlugin.IsSpaceMarineUnitIdentifier(text))
-            {
-                spaceMarines = true;
-            }
-
-            if (text == definition.Identifier)
-            {
-                hasLion = true;
-            }
-        }
-
-        if (!spaceMarines || hasLion)
-        {
-            return;
-        }
-
-        vm.AvailableEntries.Add(new DropDownImageEntry(definition.Identifier, definition.Icon));
-        LionCommanderPlugin.Logger.LogInfo("[lion-cmdr] added Lion to Space Marines hero list");
-    }
-}
-
-internal static class LionSelection
-{
-    internal static bool HasLionIdentifier(List<string> identifiers, string lionIdentifier)
-    {
-        if (identifiers == null || string.IsNullOrWhiteSpace(lionIdentifier))
-        {
-            return false;
-        }
-
-        return identifiers.Contains(lionIdentifier);
-    }
-
-    internal static bool AddLionIdentifier(List<string> identifiers, string lionIdentifier)
-    {
-        if (identifiers == null || string.IsNullOrWhiteSpace(lionIdentifier))
-        {
-            return false;
-        }
-
-        if (!HasLionIdentifier(identifiers, lionIdentifier))
-        {
-            identifiers.Add(lionIdentifier);
         }
 
         return true;

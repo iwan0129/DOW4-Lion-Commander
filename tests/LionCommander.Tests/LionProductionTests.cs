@@ -1,22 +1,7 @@
 using Xunit;
 
-public sealed class LionSelectionStateTests
+public sealed class LionProductionTests
 {
-    [Fact]
-    public void SelectionIsTrackedAndClearedPerBattleSlot()
-    {
-        var selection = new LionSelectionState();
-
-        selection.SelectLion("12");
-
-        Assert.True(selection.IsLionSelected("12"));
-        Assert.False(selection.IsLionSelected("13"));
-
-        selection.Clear("12");
-
-        Assert.False(selection.IsLionSelected("12"));
-    }
-
     public sealed class LionDefinitionResolverTests
     {
         [Fact]
@@ -76,71 +61,40 @@ public sealed class LionSelectionStateTests
     }
 
     [Fact]
-    public void HeroMappingRequiresLionSelectionAndLionInChosenIdentifiers()
-    {
-        var selection = new LionSelectionState();
-        selection.SelectLion("12");
-
-        Assert.True(selection.ShouldRegisterHero("12", chosenIdentifierIsLion: true));
-        Assert.False(selection.ShouldRegisterHero("12", chosenIdentifierIsLion: false));
-        Assert.False(selection.ShouldRegisterHero("13", chosenIdentifierIsLion: true));
-
-        selection.Clear("12");
-        Assert.False(selection.ShouldRegisterHero("12", chosenIdentifierIsLion: true));
-    }
-
-    [Fact]
-    public void ProductionOptionIsUnhiddenOnlyForTheSelectedLimitedLionWithExistingModel()
+    public void ProductionOptionIsUnhiddenOnlyWhenAnExistingLimitedModelIsHidden()
     {
         Assert.True(LionProductionOptionVisibility.ShouldUnhide(
-            lionSelected: true,
             productionModelExists: true,
             isLimitedUnit: true,
             isHidden: true));
         Assert.False(LionProductionOptionVisibility.ShouldUnhide(
-            lionSelected: false,
-            productionModelExists: true,
-            isLimitedUnit: true,
-            isHidden: true));
-        Assert.False(LionProductionOptionVisibility.ShouldUnhide(
-            lionSelected: true,
             productionModelExists: false,
             isLimitedUnit: true,
             isHidden: true));
         Assert.False(LionProductionOptionVisibility.ShouldUnhide(
-            lionSelected: true,
             productionModelExists: true,
             isLimitedUnit: false,
             isHidden: true));
         Assert.False(LionProductionOptionVisibility.ShouldUnhide(
-            lionSelected: true,
             productionModelExists: true,
             isLimitedUnit: true,
             isHidden: false));
     }
 
     [Fact]
-    public void ProductionActorIsCreatedOnlyForSelectedLionBuildingWhenMissing()
+    public void ProductionActorIsCreatedOnlyForSelectedChapterKeepWhenMissing()
     {
         Assert.True(LionProductionOptionActorRegistration.ShouldCreate(
             selectedEntityId: 229,
             registeredEntityId: 229,
-            lionSelected: true,
             actorAlreadyExists: false));
         Assert.False(LionProductionOptionActorRegistration.ShouldCreate(
             selectedEntityId: 230,
             registeredEntityId: 229,
-            lionSelected: true,
             actorAlreadyExists: false));
         Assert.False(LionProductionOptionActorRegistration.ShouldCreate(
             selectedEntityId: 229,
             registeredEntityId: 229,
-            lionSelected: false,
-            actorAlreadyExists: false));
-        Assert.False(LionProductionOptionActorRegistration.ShouldCreate(
-            selectedEntityId: 229,
-            registeredEntityId: 229,
-            lionSelected: true,
             actorAlreadyExists: true));
     }
 
@@ -238,17 +192,17 @@ public sealed class LionSelectionStateTests
     }
 
     [Fact]
-    public void ProductionProviderSelectorChoosesTheUniqueProviderForTheSelectedSlot()
+    public void ProductionProviderSelectorChoosesTheProviderForTheSelectedEntity()
     {
         var providers = new[]
         {
-            new LionProductionProviderCandidate("1", "2"),
-            new LionProductionProviderCandidate("2", "1")
+            new LionProductionProviderCandidate(1, "2"),
+            new LionProductionProviderCandidate(2, "1")
         };
 
         Assert.True(LionProductionProviderSelector.TrySelectUniqueProvider(
             providers,
-            new[] { "1" },
+            selectedEntityId: 1,
             "1",
             out var selectedProvider));
         Assert.Equal("2", selectedProvider);
@@ -259,29 +213,46 @@ public sealed class LionSelectionStateTests
     {
         var ambiguousProviders = new[]
         {
-            new LionProductionProviderCandidate("1", "2"),
-            new LionProductionProviderCandidate("2", "1"),
-            new LionProductionProviderCandidate("3", "1")
+            new LionProductionProviderCandidate(1, "2"),
+            new LionProductionProviderCandidate(1, "3"),
+            new LionProductionProviderCandidate(2, "1")
         };
         Assert.False(LionProductionProviderSelector.TrySelectUniqueProvider(
             ambiguousProviders,
-            new[] { "1" },
+            selectedEntityId: 1,
             "1",
             out var ambiguousProvider));
         Assert.Empty(ambiguousProvider);
 
         Assert.False(LionProductionProviderSelector.TrySelectUniqueProvider(
             ambiguousProviders,
-            new[] { "1" },
+            selectedEntityId: 1,
+            "4",
+            out var multipleProviderMatches));
+        Assert.Empty(multipleProviderMatches);
+
+        Assert.False(LionProductionProviderSelector.TrySelectUniqueProvider(
+            ambiguousProviders,
+            selectedEntityId: 1,
             "2",
             out var alreadySelectedProvider));
         Assert.Empty(alreadySelectedProvider);
 
         Assert.False(LionProductionProviderSelector.TrySelectUniqueProvider(
             ambiguousProviders,
-            new[] { "1", "2" },
+            selectedEntityId: 0,
             "1",
-            out var multipleSlotsProvider));
-        Assert.Empty(multipleSlotsProvider);
+            out var missingEntityProvider));
+        Assert.Empty(missingEntityProvider);
+    }
+
+    [Fact]
+    public void ChapterKeepResolverRequiresTheSpaceMarineFactionAndMatchingDisplayName()
+    {
+        Assert.True(LionChapterKeepResolver.IsChapterKeep(" Chapter Keep ", isSpaceMarine: true));
+        Assert.True(LionChapterKeepResolver.IsChapterKeep("chapter keep", isSpaceMarine: true));
+        Assert.False(LionChapterKeepResolver.IsChapterKeep("Chapter Keep", isSpaceMarine: false));
+        Assert.False(LionChapterKeepResolver.IsChapterKeep("Fortress", isSpaceMarine: true));
+        Assert.False(LionChapterKeepResolver.IsChapterKeep(null!, isSpaceMarine: true));
     }
 }

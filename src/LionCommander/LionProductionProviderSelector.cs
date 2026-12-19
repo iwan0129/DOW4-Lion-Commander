@@ -3,51 +3,30 @@ using System.Collections.Generic;
 
 internal sealed class LionProductionProviderCandidate
 {
-    internal LionProductionProviderCandidate(string providerId, string battleSlotId)
+    internal LionProductionProviderCandidate(int entityId, string providerId)
     {
+        EntityId = entityId;
         ProviderId = providerId;
-        BattleSlotId = battleSlotId;
     }
 
+    internal int EntityId { get; }
     internal string ProviderId { get; }
-    internal string BattleSlotId { get; }
 }
 
 internal static class LionProductionProviderSelector
 {
     internal static bool TrySelectUniqueProvider(
         IEnumerable<LionProductionProviderCandidate> providers,
-        IEnumerable<string> selectedBattleSlotIds,
+        int selectedEntityId,
         string requestedProviderId,
         out string selectedProviderId)
     {
         selectedProviderId = string.Empty;
         if (providers == null
-            || selectedBattleSlotIds == null
+            || selectedEntityId <= 0
             || string.IsNullOrWhiteSpace(requestedProviderId))
         {
             return false;
-        }
-
-        var selectedSlots = new HashSet<string>(StringComparer.Ordinal);
-        foreach (var battleSlotId in selectedBattleSlotIds)
-        {
-            if (!string.IsNullOrWhiteSpace(battleSlotId))
-            {
-                selectedSlots.Add(battleSlotId);
-            }
-        }
-
-        if (selectedSlots.Count != 1)
-        {
-            return false;
-        }
-
-        string selectedBattleSlotId = string.Empty;
-        foreach (var battleSlotId in selectedSlots)
-        {
-            selectedBattleSlotId = battleSlotId;
-            break;
         }
 
         var matchingProviders = new HashSet<string>(StringComparer.Ordinal);
@@ -55,10 +34,7 @@ internal static class LionProductionProviderSelector
         {
             if (provider == null
                 || string.IsNullOrWhiteSpace(provider.ProviderId)
-                || !string.Equals(
-                    provider.BattleSlotId,
-                    selectedBattleSlotId,
-                    StringComparison.Ordinal))
+                || provider.EntityId != selectedEntityId)
             {
                 continue;
             }
