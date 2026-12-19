@@ -5,11 +5,11 @@ a **commander (hero)** for the **Space Marines** faction in **skirmish** mode.
 
 The mod is a BepInEx 6 (IL2CPP) plugin. It hooks
 `PlayerSlotViewModel.RefreshFactionHeroes` (Harmony postfix) and appends the
-Lion to the Space Marines available-heroes list, reading its unit identifier
-and square-card icon from the game's loaded unit/UI metadata. Its
+Lion to the Space Marines available-heroes list, resolving the unit identifier
+and icon from the game's loaded configuration metadata. Its
 `OnFactionHeroChanged` prefix handles the injected Lion separately from the
-game's original dropdown handler, then carries the selection through the
-matching battle slot.
+game's original dropdown handler, then stores the resolved identifier in the
+matching battle setup slot.
 
 ## Requirements
 
@@ -40,7 +40,7 @@ matching battle slot.
 1. Launch the game → **Skirmish**.
 2. Pick the **Space Marines** faction.
 3. Open the commander dropdown — you will see the **Lion / Primarch** with the
-   game's configured square-card icon.
+   Dark Angels Primarch icon.
 4. Select him and start the battle — the Lion spawns as your hero/commander.
 
 Factions without Space Marine heroes (e.g. Orks) will NOT get the Lion.
@@ -70,44 +70,41 @@ are not included in this repository or available on standard hosted runners.
 The plugin logs to `<...>\DawnOfWar4\BepInEx\LogOutput.log`:
 
 - `[lion-cmdr] plugin loaded` — the plugin loaded.
+- `[lion-cmdr] resolved Lion metadata` — the unit identifier and icon were
+  found in the loaded game data.
 - `[lion-cmdr] added Lion to Space Marines hero list` — the Lion was added to the menu.
+- `[lion-cmdr] Lion selected` / `added Lion identifier to battle setup slot` —
+  the selection reached the battle setup.
 - `[lion-cmdr] unable to ...` — the Lion selection could not be applied or
   registered for a slot.
+- `[lion-cmdr] ... skipping the Lion hero entry` — the game data did not match
+  what the resolver expected; the warning gives the reason.
 
 If something doesn't work, check that log.
 
 ## How it works (technical)
 
 - Harmony postfix on `PlayerSlotViewModel.RefreshFactionHeroes` to add the Lion entry.
-- Harmony prefix on `PlayerSlotViewModel.OnFactionHeroChanged` to skip the original handler for the injected Lion entry (whose index is outside the game's original list), call `GameSetupSlot.ChangeFactionHero`, and retain the selection by battle-slot ID. Other hero changes continue through the original handler.
-- Writes the Lion identifier to the corresponding `BattleSetup.Slot.ChosenHeroIdentifiers` and `BattleSlotActor.ChosenHeroIdentifiers`; registers the Lion hero mapping only for slots where it was selected.
-- Inspects `FactionHeroSetting.AvailableEntries`: if Space Marine entries
-  (`unit_spm_*`) exist, it finds the unique Space Marines `UnitData` whose
-  metadata display name is `Lion El'Jonson`, then reads its identifier and
-  `UIEntityData.CardSquareIdentifier` for the injected dropdown entry.
-- If that identity is missing or ambiguous, or the unit has no configured
-  square-card icon, the mod does not add an entry and logs a warning rather
-  than guessing or selecting another unit.
+- Harmony prefix on `PlayerSlotViewModel.OnFactionHeroChanged` to skip the original handler for the injected Lion entry (whose index is outside the game's original list), call `GameSetupSlot.ChangeFactionHero`, and add the identifier to the associated battle setup slot. Other hero changes continue through the original handler.
+- Writes the Lion identifier to the corresponding
+  `BattleSetup.Slot.ChosenHeroIdentifiers`; the game's own `HeroSystem`
+  registration consumes that list. The mod avoids modifying the actor's
+  IL2CPP list because that setter's list becomes invalid during postfix
+  execution.
+- Inspects the game's loaded unit configuration for a unique Space Marine
+  entry named **Lion El'Jonson**, then reads its current identifier and UI icon
+  metadata before adding the dropdown entry.
 
 ## Limitations and known issues
 
-- **Skirmish tested only.** Campaign missions and online/multiplayer modes are
-  not covered or tested.
-- **Runtime metadata dependency.** The mod derives the unit identifier and
-  icon from loaded game metadata instead of pinning either internal value. If
-  an update changes the display name, faction, or metadata API, or leaves the
-  Lion entry ambiguous or without an icon, it skips injection and logs a
-  warning. This reduces coupling to identifier/icon renames but does not
-  guarantee compatibility with arbitrary game updates.
-- **Multiplayer unverified.** The patched party view model's
-  `AssignedSetupSlot` is typed as the common `GameSetupSlot`;
-  matchmaking defines `GameSetupSlotMatchmaking` as a subtype, and the base
-  exposes user-property update methods. This suggests setup properties may be
-  synchronized, but does not prove the custom hero choice reaches every
-  participant. A client without the plugin will not run this local UI
-  injection; whether host-only is sufficient for a match or every participant
-  needs the mod is unknown. Online behavior requires a real multiplayer
-  session and is not currently supported or claimed.
+- **Skirmish only.** The patch changes the faction hero list used by the
+  skirmish party setup. Campaign missions and online/multiplayer modes are not
+  covered and are untested.
+- **Patch compatibility is best-effort.** The unit identifier and icon are
+  resolved from the current game data instead of fixed strings. If a patch
+  changes the unit's display identity, metadata layout, or the private UI hook,
+  the mod safely skips the entry or may need an update; compatibility with
+  arbitrary future patches cannot be guaranteed.
 - **Internal API.** It hooks a private UI method
   (`PlayerSlotViewModel.RefreshFactionHeroes`). Refactors in a patch can break
   or silently disable the mod.

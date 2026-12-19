@@ -17,5 +17,5 @@ jobs:
       - uses: actions/setup-dotnet@v4
         with:
           dotnet-version: 8.0.x
-      - name: Run unit-resolution and slot-selection tests
+      - name: Run metadata-resolution and slot-selection tests
         run: dotnet test tests/LionCommander.Tests/LionCommander.Tests.csproj --configuration Release
