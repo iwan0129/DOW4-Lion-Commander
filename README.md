@@ -1,0 +1,76 @@
+# Lion El'Jonson Commander — Warhammer 40,000: Dawn of War IV
+
+A mod that makes **Lion El'Jonson** (Primarch of the Dark Angels, entity
+`unit_spm_primarch_lion`) selectable as a **commander (hero)** for the
+**Space Marines** faction in **skirmish** mode.
+
+The mod is a BepInEx 6 (IL2CPP) plugin. It hooks
+`PlayerSlotViewModel.RefreshFactionHeroes` (Harmony postfix) and appends the
+Lion to the Space Marines available-heroes list, using the game's own icon
+(`UnitCardSpriteAtlas$$Square_UnitCard_SPM_DA_Primarch`).
+
+## Requirements
+
+- Warhammer 40,000: Dawn of War IV (Steam)
+- [BepInEx 6.0.0-be.x](https://builds.bepinex.dev/projects/BepInEx_BepInEx) for Unity IL2CPP
+  (if you don't have it yet, install it first — see "Installing BepInEx" below)
+
+## Installation (prebuilt DLL)
+
+1. Take the DLL from `dist/LionCommander.dll` (or build it yourself, see
+   "Building from source").
+2. Copy it into the plugins folder:
+   `<SteamLibrary>\steamapps\common\DawnOfWar4\DawnOfWar4\BepInEx\plugins\LionCommander\LionCommander.dll`
+   (create the `LionCommander` folder if it doesn't exist).
+3. Launch the game.
+
+### Installing BepInEx (if missing)
+
+1. Download `BepInEx_win_x64_6.0.0-be.*.zip` from builds.bepinex.dev.
+2. Extract its contents into the game root:
+   `<SteamLibrary>\steamapps\common\DawnOfWar4\DawnOfWar4\`
+   (so a `BepInEx` folder appears next to `DawnOfWar4.exe`).
+3. Launch the game once so `BepInEx\core` and `BepInEx\plugins` are generated.
+
+## Usage
+
+1. Launch the game → **Skirmish**.
+2. Pick the **Space Marines** faction.
+3. Open the commander dropdown — you will see the **Lion / Primarch**
+   (identifier `unit_spm_primarch_lion`) with the Dark Angels Primarch icon.
+4. Select him and start the battle — the Lion spawns as your hero/commander.
+
+Factions without Space Marine heroes (e.g. Orks) will NOT get the Lion.
+
+## Building from source
+
+1. Requires the .NET 6 SDK.
+2. In `src/LionCommander/LionCommander.csproj`, check `GameDir` — it points to
+   `D:\SteamLibrary\steamapps\common\DawnOfWar4\DawnOfWar4\BepInEx`.
+   Change it if your game lives on another drive.
+3. `dotnet build -c Release`
+4. Copy `bin\Release\net6.0\LionCommander.dll` into
+   `...\DawnOfWar4\BepInEx\plugins\LionCommander\`.
+
+## Diagnostics
+
+The plugin logs to `<...>\DawnOfWar4\BepInEx\LogOutput.log`:
+
+- `[lion-cmdr] plugin loaded` — the plugin loaded.
+- `[lion-cmdr] added Lion to Space Marines hero list` — the Lion was added to the menu.
+
+If something doesn't work, check that log.
+
+## How it works (technical)
+
+- Harmony postfix on `Assets.Code.UI.com.kingart.dow.ui.Party.PlayerSlotViewModel.RefreshFactionHeroes`.
+- Inspects `FactionHeroSetting.AvailableEntries`: if Space Marine entries
+  (`unit_spm_*`) exist and `unit_spm_primarch_lion` is missing, it appends a new
+  `KingArt.Ui.Public.MVVM.DropDownImageEntry` with the identifier as text and
+  the icon atlas path.
+- The identifier matches the game config asset
+  `Assets/Configs/UnitConfigurations/SpaceMarines/unit_spm_primarch_lion.asset`.
+
+## License
+
+MIT — use and modify freely.

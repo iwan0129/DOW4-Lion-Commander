@@ -1,0 +1,22 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <AssemblyName>LionCommander</AssemblyName>
+    <TargetFramework>net6.0</TargetFramework>
+    <LangVersion>latest</LangVersion>
+    <GenerateAssemblyInfo>False</GenerateAssemblyInfo>
+    <GameDir>D:\SteamLibrary\steamapps\common\DawnOfWar4\DawnOfWar4\BepInEx</GameDir>
+  </PropertyGroup>
+  <ItemGroup>
+    <Reference Include="BepInEx.Core"><HintPath>$(GameDir)\core\BepInEx.Core.dll</HintPath></Reference>
+    <Reference Include="BepInEx.Unity.IL2CPP"><HintPath>$(GameDir)\core\BepInEx.Unity.IL2CPP.dll</HintPath></Reference>
+    <Reference Include="0Harmony"><HintPath>$(GameDir)\core\0Harmony.dll</HintPath></Reference>
+    <Reference Include="Il2CppInterop.Runtime"><HintPath>$(GameDir)\core\Il2CppInterop.Runtime.dll</HintPath></Reference>
+    <Reference Include="Il2Cppmscorlib"><HintPath>$(GameDir)\interop\Il2Cppmscorlib.dll</HintPath></Reference>
+    <Reference Include="Il2CppSystem"><HintPath>$(GameDir)\interop\Il2CppSystem.dll</HintPath></Reference>
+    <Reference Include="UnityEngine.CoreModule"><HintPath>$(GameDir)\interop\UnityEngine.CoreModule.dll</HintPath></Reference>
+    <Reference Include="KingArt.BattleLib.Public"><HintPath>$(GameDir)\interop\KingArt.BattleLib.Public.dll</HintPath></Reference>
+    <Reference Include="KingArt.Ui.Public"><HintPath>$(GameDir)\interop\KingArt.Ui.Public.dll</HintPath></Reference>
+    <Reference Include="KingArt.Utils.Public"><HintPath>$(GameDir)\interop\KingArt.Utils.Public.dll</HintPath></Reference>
+    <Reference Include="Assembly-CSharp"><HintPath>$(GameDir)\interop\Assembly-CSharp.dll</HintPath></Reference>
+  </ItemGroup>
+</Project>
