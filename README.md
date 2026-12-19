@@ -1,7 +1,8 @@
 # Lion El'Jonson Commander — Warhammer 40,000: Dawn of War IV
 
 A mod that makes **Lion El'Jonson** (Primarch of the Dark Angels) selectable as
-a **commander (hero)** for the **Space Marines** faction in **skirmish** mode.
+a **commander (hero)** for the **Space Marines** faction in **skirmish** mode
+and adds him to the Space Marines Chapter Keep production panel.
 
 The mod is a BepInEx 6 (IL2CPP) plugin. It hooks
 `PlayerSlotViewModel.RefreshFactionHeroes` (Harmony postfix) and appends the
@@ -42,6 +43,7 @@ matching battle setup slot.
 3. Open the commander dropdown — you will see the **Lion / Primarch** with the
    Dark Angels Primarch icon.
 4. Select him and start the battle — the Lion spawns as your hero/commander.
+5. Select the Chapter Keep to find the Lion in its Production panel.
 
 Factions without Space Marine heroes (e.g. Orks) will NOT get the Lion.
 
@@ -86,6 +88,7 @@ If something doesn't work, check that log.
 
 - Harmony postfix on `PlayerSlotViewModel.RefreshFactionHeroes` to add the Lion entry.
 - Harmony prefix on `PlayerSlotViewModel.OnFactionHeroChanged` to skip the original handler for the injected Lion entry (whose index is outside the game's original list), call `GameSetupSlot.ChangeFactionHero`, and add the identifier to the associated battle setup slot. Other hero changes continue through the original handler.
+- Adds a Lion production option to the selected Space Marines production provider and ensures the Chapter Keep's production UI has a view model backed by Lion's resolved UI metadata and the game's production callback.
 - Writes the Lion identifier to the corresponding
   `BattleSetup.Slot.ChosenHeroIdentifiers`; the game's own `HeroSystem`
   registration consumes that list. The mod avoids modifying the actor's
@@ -100,11 +103,14 @@ If something doesn't work, check that log.
 - **Skirmish only.** The patch changes the faction hero list used by the
   skirmish party setup. Campaign missions and online/multiplayer modes are not
   covered and are untested.
+- **Production panel.** The Lion option is intended for the Space Marines
+  Chapter Keep when Lion is selected as the commander in skirmish. Other
+  factions and production buildings are not covered.
 - **Patch compatibility is best-effort.** The unit identifier and icon are
   resolved from the current game data instead of fixed strings. If a patch
-  changes the unit's display identity, metadata layout, or the private UI hook,
-  the mod safely skips the entry or may need an update; compatibility with
-  arbitrary future patches cannot be guaranteed.
+  changes the unit's display identity, metadata layout, production APIs, or
+  private UI hooks, the mod may safely skip the entry or need an update;
+  compatibility with arbitrary future patches cannot be guaranteed.
 - **Internal API.** It hooks a private UI method
   (`PlayerSlotViewModel.RefreshFactionHeroes`). Refactors in a patch can break
   or silently disable the mod.
