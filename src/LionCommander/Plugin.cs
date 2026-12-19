@@ -9,15 +9,24 @@ using KingArt.BattleLib.Data;
 using KingArt.BattleLib.Data.Conditions;
 using KingArt.BattleLib.Factions;
 using KingArt.BattleLib.Production;
+using KingArt.BattleLib.Stratagem;
 using KingArt.Data;
 using KingArt.ListWrapper;
 
-[BepInPlugin("com.lion.eljonson.commander", "LionUnit", "1.0.0")]
-public class LionUnitPlugin : BasePlugin
+[BepInPlugin("com.lion.eljonson.commander", "LionCommander", "1.0.0")]
+public class LionCommanderPlugin : BasePlugin
 {
     public static ManualLogSource Logger;
     internal static LionDefinition CurrentDefinition { get; private set; }
     internal static System.Collections.Generic.HashSet<string> ChapterKeepIdentifiers { get; private set; }
+    internal static System.Collections.Generic.HashSet<string> SpaceMarineUnitIdentifiers { get; private set; }
+
+    internal static bool IsSpaceMarineUnitIdentifier(string identifier)
+    {
+        return identifier != null
+            && SpaceMarineUnitIdentifiers != null
+            && SpaceMarineUnitIdentifiers.Contains(identifier);
+    }
 
     private static bool hasAttemptedDefinitionResolution;
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> loggedDiagnostics =
@@ -27,14 +36,35 @@ public class LionUnitPlugin : BasePlugin
     {
         Logger = ((BasePlugin)this).Log;
         var harmony = new Harmony("com.lion.eljonson.commander");
-        harmony.CreateClassProcessor(typeof(Patch_RemoveLionUnit)).Patch();
+        harmony.CreateClassProcessor(typeof(Patch_AddLionCommanderEntry)).Patch();
+        harmony.CreateClassProcessor(typeof(Patch_SelectLionCommander)).Patch();
+
+        var registerStratagemMethod = AccessTools.Method(
+            typeof(StratagemSystem),
+            nameof(StratagemSystem.RegisterStratagemToBattleSlot));
+        if (registerStratagemMethod == null)
+        {
+            Logger.LogWarning("[lion-commander] StratagemSystem.RegisterStratagemToBattleSlot is unavailable; the Lion commander gets no command point abilities");
+        }
+        else
+        {
+            harmony.Patch(
+                registerStratagemMethod,
+                prefix: new HarmonyMethod(
+                    typeof(Patch_GrantLionCommanderStratagems),
+                    nameof(Patch_GrantLionCommanderStratagems.Prefix)),
+                postfix: new HarmonyMethod(
+                    typeof(Patch_GrantLionCommanderStratagems),
+                    nameof(Patch_GrantLionCommanderStratagems.Postfix)));
+            Logger.LogInfo("[lion-commander] commander ability hook installed");
+        }
 
         var registerProducerMethod = AccessTools.Method(
             typeof(ProductionSystem),
             nameof(ProductionSystem.RegisterProducer));
         if (registerProducerMethod == null)
         {
-            Logger.LogWarning("[lion-unit] ProductionSystem.RegisterProducer is unavailable; Lion cannot be added to Chapter Keep production");
+            Logger.LogWarning("[lion-commander] ProductionSystem.RegisterProducer is unavailable; Lion cannot be added to Chapter Keep production");
         }
         else
         {
@@ -46,10 +76,10 @@ public class LionUnitPlugin : BasePlugin
                 postfix: new HarmonyMethod(
                     typeof(Patch_AddLionBuildOption),
                     nameof(Patch_AddLionBuildOption.Postfix)));
-            Logger.LogInfo("[lion-unit] Chapter Keep build option hook installed");
+            Logger.LogInfo("[lion-commander] Chapter Keep build option hook installed");
         }
 
-        Logger.LogInfo("[lion-unit] plugin loaded");
+        Logger.LogInfo("[lion-commander] plugin loaded");
     }
 
     internal static bool ShouldLog(string key)
@@ -89,6 +119,7 @@ public class LionUnitPlugin : BasePlugin
     private static bool TryResolveDefinitionFromGameData()
     {
         var candidates = new System.Collections.Generic.List<LionDefinitionCandidate>();
+        var spaceMarineUnitIdentifiers = new System.Collections.Generic.HashSet<string>(StringComparer.Ordinal);
         var unitDataEntries = AbstractScriptableData<UnitData>.AllEntries();
         if (unitDataEntries == null)
         {
@@ -103,6 +134,11 @@ public class LionUnitPlugin : BasePlugin
             }
 
             bool isSpaceMarine = unitData.Faction == Faction.SpaceMarine;
+            if (isSpaceMarine && !string.IsNullOrWhiteSpace(unitData.Identifier))
+            {
+                spaceMarineUnitIdentifiers.Add(unitData.Identifier);
+            }
+
             if (!LionDefinitionResolver.MatchesLionIdentity(unitData.DisplayName, isSpaceMarine))
             {
                 continue;
@@ -147,8 +183,9 @@ public class LionUnitPlugin : BasePlugin
 
         CurrentDefinition = definition;
         ChapterKeepIdentifiers = chapterKeepIdentifiers;
+        SpaceMarineUnitIdentifiers = spaceMarineUnitIdentifiers;
         Logger.LogInfo(
-            $"[lion-unit] resolved Lion metadata: identifier='{definition.Identifier}', icon='{definition.Icon}', " +
+            $"[lion-commander] resolved Lion metadata: identifier='{definition.Identifier}', icon='{definition.Icon}', " +
             $"Chapter Keep structures=[{string.Join(", ", chapterKeepIdentifiers)}]");
         return true;
     }
@@ -162,7 +199,7 @@ public class LionUnitPlugin : BasePlugin
             var systemData = structure.UnitySystemData;
             if (systemData == null)
             {
-                Logger.LogWarning($"[lion-unit] '{structure.Identifier}' has no Unity system data");
+                Logger.LogWarning($"[lion-commander] '{structure.Identifier}' has no Unity system data");
                 return;
             }
 
@@ -178,7 +215,7 @@ public class LionUnitPlugin : BasePlugin
 
             if (lionUnitData == null)
             {
-                Logger.LogWarning($"[lion-unit] Lion unit data '{lionIdentifier}' not found");
+                Logger.LogWarning($"[lion-commander] Lion unit data '{lionIdentifier}' not found");
                 return;
             }
 
@@ -202,7 +239,7 @@ public class LionUnitPlugin : BasePlugin
             }
 
             Logger.LogInfo(
-                $"[lion-unit] '{structure.Identifier}' presentation build options: [{string.Join("; ", existingDescriptions)}]");
+                $"[lion-commander] '{structure.Identifier}' presentation build options: [{string.Join("; ", existingDescriptions)}]");
 
             var option = new UnitBuildOptionData
             {
@@ -217,13 +254,13 @@ public class LionUnitPlugin : BasePlugin
             };
             systemData.Add(option.Cast<IAbstractSystemData>());
             Logger.LogInfo(
-                $"[lion-unit] added the Lion presentation build option to '{structure.Identifier}' " +
+                $"[lion-commander] added the Lion presentation build option to '{structure.Identifier}' " +
                 $"(system data {count} -> {systemData.Count})");
         }
         catch (Exception exception)
         {
             Logger.LogWarning(
-                $"[lion-unit] could not add the Lion presentation build option to '{structure.Identifier}': {exception}");
+                $"[lion-commander] could not add the Lion presentation build option to '{structure.Identifier}': {exception}");
         }
     }
 
@@ -231,61 +268,228 @@ public class LionUnitPlugin : BasePlugin
     {
         CurrentDefinition = null;
         ChapterKeepIdentifiers = null;
-        Logger.LogWarning($"[lion-unit] {reason}; skipping the Lion production option");
+        SpaceMarineUnitIdentifiers = null;
+        Logger.LogWarning($"[lion-commander] {reason}; skipping the Lion production option");
         return false;
     }
 }
 
 [HarmonyPatch(typeof(Assets.Code.UI.com.kingart.dow.ui.Party.PlayerSlotViewModel), "RefreshFactionHeroes")]
-public class Patch_RemoveLionUnit
+public class Patch_AddLionCommanderEntry
 {
     private static void Postfix(Assets.Code.UI.com.kingart.dow.ui.Party.PlayerSlotViewModel __instance)
     {
-        if (__instance == null || !LionUnitPlugin.TryRefreshDefinition())
+        var entries = __instance?.FactionHeroSetting?.AvailableEntries;
+        if (entries == null || !LionCommanderPlugin.TryRefreshDefinition())
         {
             return;
         }
 
-        var definition = LionUnitPlugin.CurrentDefinition;
-        var heroSetting = __instance.FactionHeroSetting;
-        if (heroSetting?.AvailableEntries != null)
+        var definition = LionCommanderPlugin.CurrentDefinition;
+        bool spaceMarines = false;
+        for (int index = 0; index < entries.Count; index++)
         {
-            for (int index = heroSetting.AvailableEntries.Count - 1; index >= 0; index--)
+            var text = entries[index]?.Text;
+            if (text == definition.Identifier)
             {
-                var entry = heroSetting.AvailableEntries[index];
-                if (entry != null && entry.Text == definition.Identifier)
-                {
-                    heroSetting.AvailableEntries.RemoveAt(index);
-                }
+                return;
+            }
+
+            if (LionCommanderPlugin.IsSpaceMarineUnitIdentifier(text))
+            {
+                spaceMarines = true;
             }
         }
 
-        var chosenHeroIdentifiers = __instance.AssignedSetupSlot?.BattleSetup?.ChosenHeroIdentifiers;
-        if (chosenHeroIdentifiers == null)
+        if (!spaceMarines)
         {
             return;
         }
 
-        bool removedStaleSelection = false;
-        for (int index = chosenHeroIdentifiers.Count - 1; index >= 0; index--)
+        entries.Add(new KingArt.Ui.Public.MVVM.DropDownImageEntry(definition.Identifier, definition.Icon));
+        if (LionCommanderPlugin.ShouldLog("commander-entry-added"))
         {
-            if (chosenHeroIdentifiers[index] != definition.Identifier)
-            {
-                continue;
-            }
-
-            chosenHeroIdentifiers.RemoveAt(index);
-            removedStaleSelection = true;
-        }
-
-        if (removedStaleSelection && LionUnitPlugin.ShouldLog("stale-commander-selection-removed"))
-        {
-            LionUnitPlugin.Logger.LogInfo(
-                "[lion-unit] removed the Lion from a saved commander selection; he is available through Chapter Keep production");
+            LionCommanderPlugin.Logger.LogInfo("[lion-commander] added the Lion to the Space Marines commander list");
         }
     }
 }
 
+[HarmonyPatch(typeof(Assets.Code.UI.com.kingart.dow.ui.Party.PlayerSlotViewModel), "OnFactionHeroChanged")]
+public class Patch_SelectLionCommander
+{
+    private static bool Prefix(
+        Assets.Code.UI.com.kingart.dow.ui.Party.PlayerSlotViewModel __instance,
+        KingArt.Ui.Public.MVVM.DropDownImageEntry __0)
+    {
+        var definition = LionCommanderPlugin.CurrentDefinition;
+        if (definition == null || __0 == null || __0.Text != definition.Identifier)
+        {
+            return true;
+        }
+
+        var setupSlot = __instance.AssignedSetupSlot;
+        if (setupSlot == null)
+        {
+            LionCommanderPlugin.Logger.LogWarning("[lion-commander] cannot select the Lion as commander: the setup slot is missing");
+            return false;
+        }
+
+        setupSlot.ChangeFactionHero(definition.Identifier);
+        var battleSetupSlot = setupSlot.BattleSetup;
+        if (battleSetupSlot == null)
+        {
+            LionCommanderPlugin.Logger.LogWarning("[lion-commander] cannot select the Lion as commander: the battle setup slot is missing");
+            return false;
+        }
+
+        if (battleSetupSlot.ChosenHeroIdentifiers == null)
+        {
+            battleSetupSlot.ChosenHeroIdentifiers = new Il2CppSystem.Collections.Generic.List<string>();
+        }
+
+        if (!battleSetupSlot.ChosenHeroIdentifiers.Contains(definition.Identifier))
+        {
+            battleSetupSlot.ChosenHeroIdentifiers.Add(definition.Identifier);
+        }
+
+        LionCommanderPlugin.Logger.LogInfo(
+            $"[lion-commander] Lion selected as commander for battle slot {battleSetupSlot.BattleSlotId}");
+        return false;
+    }
+}
+
+// The game offers the faction's command point abilities to the Lion's slot, but registers a hero-linked
+// ability only when it is whitelisted for the slot and its hero is one of the slot's chosen commanders.
+// For the Lion, the prefix whitelists the other Space Marines commanders' abilities and counts their hero
+// as chosen only while the game registers that ability; the postfix restores the chosen commanders.
+public class Patch_GrantLionCommanderStratagems
+{
+    private static System.Collections.Generic.Dictionary<string, string> connectedHeroes;
+
+    internal static void Prefix(string __0, BattleSlot __1, ref string __state)
+    {
+        try
+        {
+            if (string.IsNullOrWhiteSpace(__0)
+                || __1?.StratagemWhitelist == null
+                || __1.ChosenHeroIdentifiers == null
+                || !LionCommanderPlugin.TryRefreshDefinition())
+            {
+                return;
+            }
+
+            string connectedHero = GetConnectedHero(__0);
+            if (!LionCommanderStratagems.ShouldWhitelist(
+                    ToManaged(__1.ChosenHeroIdentifiers),
+                    LionCommanderPlugin.CurrentDefinition.Identifier,
+                    __0,
+                    connectedHero,
+                    LionCommanderPlugin.SpaceMarineUnitIdentifiers))
+            {
+                return;
+            }
+
+            if (!__1.ChosenHeroIdentifiers.Contains(connectedHero))
+            {
+                __1.ChosenHeroIdentifiers.Add(connectedHero);
+                __state = connectedHero;
+            }
+
+            if (!IsWhitelisted(__1, __0))
+            {
+                __1.StratagemWhitelist.Add(new KingArt.BattleLib.Config.StratagemWhitelistEntry(
+                    __0,
+                    KingArt.BattleLib.Actors.Stratagem.StratagemActor.StratagemLockStatus.Visible));
+            }
+
+            if (LionCommanderPlugin.ShouldLog($"stratagem-granted:{__1.Id}:{__0}"))
+            {
+                LionCommanderPlugin.Logger.LogInfo(
+                    $"[lion-commander] Lion commander in slot {__1.Id}: granted command point ability '{__0}' of '{connectedHero}'");
+            }
+        }
+        catch (Exception exception)
+        {
+            if (LionCommanderPlugin.ShouldLog("stratagem-grant-failed"))
+            {
+                LionCommanderPlugin.Logger.LogWarning($"[lion-commander] failed to grant a command point ability to the Lion: {exception}");
+            }
+        }
+    }
+
+    internal static void Postfix(BattleSlot __1, string __state)
+    {
+        if (__state == null)
+        {
+            return;
+        }
+
+        try
+        {
+            __1?.ChosenHeroIdentifiers?.Remove(__state);
+        }
+        catch (Exception exception)
+        {
+            LionCommanderPlugin.Logger.LogWarning($"[lion-commander] failed to restore the Lion slot's chosen commanders: {exception}");
+        }
+    }
+
+    private static bool IsWhitelisted(BattleSlot slot, string stratagemIdentifier)
+    {
+        var enumerator = slot.StratagemWhitelist.GetEnumerator();
+        while (enumerator.MoveNext())
+        {
+            if (enumerator.Current?.Identifier == stratagemIdentifier)
+            {
+                return true;
+            }
+        }
+
+        return false;
+    }
+
+    private static string GetConnectedHero(string stratagemIdentifier)
+    {
+        if (connectedHeroes == null)
+        {
+            var map = new System.Collections.Generic.Dictionary<string, string>(StringComparer.Ordinal);
+            var all = AbstractScriptableData<StratagemData>.AllEntries();
+            if (all != null)
+            {
+                foreach (var stratagem in all)
+                {
+                    if (stratagem == null || string.IsNullOrWhiteSpace(stratagem.Identifier))
+                    {
+                        continue;
+                    }
+
+                    string hero = stratagem.SimulationData?.ConnectedHeroIdentifier;
+                    if (string.IsNullOrWhiteSpace(hero))
+                    {
+                        hero = stratagem.ConnectedHero?.Identifier;
+                    }
+
+                    map[stratagem.Identifier] = hero;
+                }
+            }
+
+            connectedHeroes = map;
+        }
+
+        return connectedHeroes.TryGetValue(stratagemIdentifier, out var connected) ? connected : null;
+    }
+
+    private static System.Collections.Generic.List<string> ToManaged(Il2CppSystem.Collections.Generic.List<string> list)
+    {
+        var result = new System.Collections.Generic.List<string>();
+        for (int index = 0; list != null && index < list.Count; index++)
+        {
+            result.Add(list[index]);
+        }
+
+        return result;
+    }
+}
 // The game creates a Chapter Keep's production options by calling RegisterProducer once for every
 // UnitBuildOptionSimulationData owned by the structure. Registering one more option for the Lion
 // through the same call lets the game build the production model, the option actor and the UI tile.
@@ -296,7 +500,7 @@ public class Patch_AddLionBuildOption
 
     internal static bool Prefix(ProductionSystem __instance, int __0, UnitBuildOptionSimulationData __3)
     {
-        var definition = LionUnitPlugin.CurrentDefinition;
+        var definition = LionCommanderPlugin.CurrentDefinition;
         if (__instance == null || __3 == null || definition == null || __3.UnitIdentifier != definition.Identifier)
         {
             return true;
@@ -318,10 +522,10 @@ public class Patch_AddLionBuildOption
         }
         catch (Exception exception)
         {
-            if (LionUnitPlugin.ShouldLog("add-failed:" + __1))
+            if (LionCommanderPlugin.ShouldLog("add-failed:" + __1))
             {
-                LionUnitPlugin.Logger.LogWarning(
-                    $"[lion-unit] failed to add the Lion to Chapter Keep '{__1}' production: {exception}");
+                LionCommanderPlugin.Logger.LogWarning(
+                    $"[lion-commander] failed to add the Lion to Chapter Keep '{__1}' production: {exception}");
             }
         }
     }
@@ -336,21 +540,21 @@ public class Patch_AddLionBuildOption
         if (productionSystem == null
             || registeredOption == null
             || string.IsNullOrWhiteSpace(structureIdentifier)
-            || !LionUnitPlugin.TryRefreshDefinition())
+            || !LionCommanderPlugin.TryRefreshDefinition())
         {
             return;
         }
 
-        var definition = LionUnitPlugin.CurrentDefinition;
-        if (LionUnitPlugin.ShouldLog("producer:" + structureIdentifier))
+        var definition = LionCommanderPlugin.CurrentDefinition;
+        if (LionCommanderPlugin.ShouldLog("producer:" + structureIdentifier))
         {
-            LionUnitPlugin.Logger.LogInfo(
-                $"[lion-unit] producer '{structureIdentifier}' registered (entity={entityId}, slot={battleSlotId}, " +
-                $"chapterKeep={LionUnitPlugin.ChapterKeepIdentifiers.Contains(structureIdentifier)})");
+            LionCommanderPlugin.Logger.LogInfo(
+                $"[lion-commander] producer '{structureIdentifier}' registered (entity={entityId}, slot={battleSlotId}, " +
+                $"chapterKeep={LionCommanderPlugin.ChapterKeepIdentifiers.Contains(structureIdentifier)})");
         }
 
         if (registeredOption.UnitIdentifier == definition.Identifier
-            || !LionUnitPlugin.ChapterKeepIdentifiers.Contains(structureIdentifier)
+            || !LionCommanderPlugin.ChapterKeepIdentifiers.Contains(structureIdentifier)
             || HasLionOption(productionSystem, entityId, definition.Identifier))
         {
             return;
@@ -365,22 +569,22 @@ public class Patch_AddLionBuildOption
         productionSystem.RegisterProducer(entityId, structureIdentifier, battleSlotId, lionOption);
         if (!HasLionOption(productionSystem, entityId, definition.Identifier))
         {
-            if (LionUnitPlugin.ShouldLog("not-registered:" + structureIdentifier))
+            if (LionCommanderPlugin.ShouldLog("not-registered:" + structureIdentifier))
             {
-                LionUnitPlugin.Logger.LogWarning(
-                    $"[lion-unit] the game did not register the Lion build option for Chapter Keep '{structureIdentifier}'");
+                LionCommanderPlugin.Logger.LogWarning(
+                    $"[lion-commander] the game did not register the Lion build option for Chapter Keep '{structureIdentifier}'");
             }
 
             return;
         }
 
-        if (LionUnitPlugin.ShouldLog($"registered:{structureIdentifier}:{battleSlotId}"))
+        if (LionCommanderPlugin.ShouldLog($"registered:{structureIdentifier}:{battleSlotId}"))
         {
             productionSystem.IsProductionProvider(entityId, out var providerId);
             productionSystem.TryGetProductionOptionModelId(providerId, definition.Identifier, out var optionId);
             var model = productionSystem.GetProductionOption(optionId);
-            LionUnitPlugin.Logger.LogInfo(
-                $"[lion-unit] added the Lion to Chapter Keep '{structureIdentifier}' production: entity={entityId}, slot={battleSlotId}, " +
+            LionCommanderPlugin.Logger.LogInfo(
+                $"[lion-commander] added the Lion to Chapter Keep '{structureIdentifier}' production: entity={entityId}, slot={battleSlotId}, " +
                 $"option={optionId}, status={model?.Status}, limited={model?.IsLimitedUnit}");
         }
     }
@@ -454,10 +658,10 @@ public class Patch_AddLionBuildOption
         if (!LionBuildOptionTemplateSelector.TrySelect(candidates, lionIdentifier, out var templateIdentifier)
             || !templates.TryGetValue(templateIdentifier, out var template))
         {
-            if (LionUnitPlugin.ShouldLog("template-missing:" + structureIdentifier))
+            if (LionCommanderPlugin.ShouldLog("template-missing:" + structureIdentifier))
             {
-                LionUnitPlugin.Logger.LogWarning(
-                    $"[lion-unit] Chapter Keep '{structureIdentifier}' has no unit build option to base the Lion on: [{string.Join("; ", diagnostics)}]");
+                LionCommanderPlugin.Logger.LogWarning(
+                    $"[lion-commander] Chapter Keep '{structureIdentifier}' has no unit build option to base the Lion on: [{string.Join("; ", diagnostics)}]");
             }
 
             return null;
@@ -475,8 +679,8 @@ public class Patch_AddLionBuildOption
         lionOption._OwnerIdentifier_k__BackingField = structureIdentifier;
         lionBuildOptions[structureIdentifier] = lionOption;
 
-        LionUnitPlugin.Logger.LogInfo(
-            $"[lion-unit] Chapter Keep '{structureIdentifier}' build options: [{string.Join("; ", diagnostics)}]; " +
+        LionCommanderPlugin.Logger.LogInfo(
+            $"[lion-commander] Chapter Keep '{structureIdentifier}' build options: [{string.Join("; ", diagnostics)}]; " +
             $"the Lion uses the costs of '{templateIdentifier}'");
         return lionOption;
     }

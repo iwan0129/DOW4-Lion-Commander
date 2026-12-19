@@ -15,8 +15,9 @@
     </PackageReference>
   </ItemGroup>
   <ItemGroup>
-    <Compile Include="..\..\src\LionUnit\LionDefinitionResolver.cs" Link="LionDefinitionResolver.cs" />
-    <Compile Include="..\..\src\LionUnit\LionChapterKeepResolver.cs" Link="LionChapterKeepResolver.cs" />
-    <Compile Include="..\..\src\LionUnit\LionBuildOptionTemplateSelector.cs" Link="LionBuildOptionTemplateSelector.cs" />
+    <Compile Include="..\..\src\LionCommander\LionDefinitionResolver.cs" Link="LionDefinitionResolver.cs" />
+    <Compile Include="..\..\src\LionCommander\LionChapterKeepResolver.cs" Link="LionChapterKeepResolver.cs" />
+    <Compile Include="..\..\src\LionCommander\LionBuildOptionTemplateSelector.cs" Link="LionBuildOptionTemplateSelector.cs" />
+    <Compile Include="..\..\src\LionCommander\LionCommanderStratagems.cs" Link="LionCommanderStratagems.cs" />
   </ItemGroup>
 </Project>
