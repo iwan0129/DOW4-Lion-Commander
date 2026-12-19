@@ -22,8 +22,7 @@ public class LionCommanderPlugin : BasePlugin
     internal static UnitData CurrentLionUnitData { get; private set; }
     internal static UIEntityData CurrentLionUiEntityData { get; private set; }
     internal static System.Collections.Generic.HashSet<string> SpaceMarineUnitIdentifiers { get; private set; }
-    [ThreadStatic]
-    private static int selectedProductionEntityId;
+    private static volatile int selectedProductionEntityId;
 
     private static bool hasAttemptedDefinitionResolution;
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, byte> missingProductionModels =
@@ -83,10 +82,7 @@ public class LionCommanderPlugin : BasePlugin
                     nameof(Patch_EnsureLionProductionOptionActor.Prefix)),
                 postfix: new HarmonyMethod(
                     typeof(Patch_EnsureLionProductionOptionActor),
-                    nameof(Patch_EnsureLionProductionOptionActor.Postfix)),
-                finalizer: new HarmonyMethod(
-                    typeof(Patch_EnsureLionProductionOptionActor),
-                    nameof(Patch_EnsureLionProductionOptionActor.Finalizer)));
+                    nameof(Patch_EnsureLionProductionOptionActor.Postfix)));
             Logger.LogInfo("[lion-cmdr] production UI refresh hook installed");
         }
 
@@ -693,24 +689,23 @@ public class Patch_EnsureLionProductionOptionActor
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<int, byte> refreshingEntities =
         new();
 
-    internal static void Prefix(ProductionModuleViewModel __instance, out int __state)
+    internal static void Prefix(ProductionModuleViewModel __instance)
     {
-        __state = LionCommanderPlugin.SelectedProductionEntityId;
-        LionCommanderPlugin.SelectedProductionEntityId = 0;
-        if (__instance == null)
+        // Keep the selected structure available to deferred production lookups.
+        int selectedEntityId = 0;
+        if (__instance != null)
         {
-            return;
+            var structure = __instance._selectedStructureData;
+            if (structure != null
+                && LionChapterKeepResolver.IsChapterKeep(
+                    structure.DisplayName,
+                    structure.Faction == Faction.SpaceMarine))
+            {
+                selectedEntityId = __instance._currentlySelectedStructureEntityId;
+            }
         }
 
-        var structure = __instance._selectedStructureData;
-        if (structure != null
-            && LionChapterKeepResolver.IsChapterKeep(
-                structure.DisplayName,
-                structure.Faction == Faction.SpaceMarine))
-        {
-            LionCommanderPlugin.SelectedProductionEntityId =
-                __instance._currentlySelectedStructureEntityId;
-        }
+        LionCommanderPlugin.SelectedProductionEntityId = selectedEntityId;
     }
 
     internal static void Postfix(ProductionModuleViewModel __instance)
@@ -824,12 +819,6 @@ public class Patch_EnsureLionProductionOptionActor
         {
             refreshingEntities.TryRemove(entityId, out _);
         }
-    }
-
-    internal static Exception Finalizer(Exception __exception, int __state)
-    {
-        LionCommanderPlugin.SelectedProductionEntityId = __state;
-        return __exception;
     }
 
     private static bool HasLionProductionUnit(
