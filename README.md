@@ -44,7 +44,9 @@ Factions without Space Marine heroes (e.g. Orks) will NOT get the Lion.
 
 ## Building from source
 
-1. Requires the .NET 6 SDK.
+1. Requires the .NET SDK (the project targets `net6.0`; the solution file
+   `LionCommander.slnx` needs an SDK from .NET 9 or newer, or open the
+   `.csproj` directly).
 2. In `src/LionCommander/LionCommander.csproj`, check `GameDir` — it points to
    `D:\SteamLibrary\steamapps\common\DawnOfWar4\DawnOfWar4\BepInEx`.
    Change it if your game lives on another drive.
