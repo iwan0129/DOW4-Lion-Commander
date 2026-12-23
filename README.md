@@ -13,6 +13,23 @@ Space Marines skirmish battles in two ways:
 The mod is a BepInEx 6 (IL2CPP) plugin. It resolves Lion's unit identifier and
 icon from the game's loaded configuration metadata instead of fixed strings.
 
+---
+
+## Contents
+
+- [Requirements](#requirements)
+- [Installation (current source build)](#installation-current-source-build)
+  - [Installing BepInEx (if missing)](#installing-bepinex-if-missing)
+- [Usage](#usage)
+- [Building from source](#building-from-source)
+- [Tests and CI](#tests-and-ci)
+- [Diagnostics](#diagnostics)
+- [How it works (technical)](#how-it-works-technical)
+- [Limitations and known issues](#limitations-and-known-issues)
+- [License](#license)
+
+---
+
 ## Requirements
 
 - Warhammer 40,000: Dawn of War IV (Steam)
